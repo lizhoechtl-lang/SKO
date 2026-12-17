@@ -253,8 +253,8 @@ function HomeView({ user, announcements, setView, openSession, itinerary }) {
   const latest = announcements[0];
   return (
     <div className="flex-1 overflow-y-auto" style={{ background: C.bg }}>
-      <div className="relative overflow-hidden px-6 pb-8" style={{ background: C.navy, paddingTop: "calc(env(safe-area-inset-top) + 28px)" }}>
-        <WorldArcBg />
+      <div className="relative overflow-hidden px-6 pb-8" style={{ backgroundColor: C.navy, backgroundImage: "url(/images/hero.jpg)", backgroundSize: "cover", backgroundPosition: "72% 100%", paddingTop: "calc(env(safe-area-inset-top) + 28px)" }}>
+        <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(10,29,55,0.78) 0%, rgba(10,29,55,0.35) 55%, rgba(10,29,55,0.15) 100%)" }} />
         <div className="relative">
           <div className="flex items-center gap-2 mb-5">
             <img src="/icons/logo-mark-white.png" alt="" style={{ width: 20, height: 20 }} />
