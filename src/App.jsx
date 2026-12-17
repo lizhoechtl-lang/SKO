@@ -1287,7 +1287,7 @@ function AnnouncementsView({ user, announcements, refresh }) {
               )}
             </div>
             <p style={{ color: C.navy }} className="font-bold text-[14px]">{a.title}</p>
-            <p style={{ color: C.slate }} className="text-[13px] mt-1 leading-relaxed">{a.body}</p>
+            <p style={{ color: C.slate, whiteSpace: "pre-line" }} className="text-[13px] mt-1 leading-relaxed">{a.body}</p>
             {confirmId === a.id && (
               <div style={{ borderColor: C.cloud }} className="mt-3 pt-3 border-t flex items-center justify-between">
                 <span style={{ color: "#C0342C" }} className="text-[12px] font-medium">Delete this announcement?</span>
