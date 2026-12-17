@@ -258,7 +258,7 @@ function HomeView({ user, announcements, setView, openSession, itinerary }) {
         <div className="relative">
           <div className="flex items-center gap-2 mb-5">
             <img src="/icons/logo-mark-white.png" alt="" style={{ width: 20, height: 20 }} />
-            <span style={{ color: C.white, fontWeight: 700, fontSize: 22, letterSpacing: "0.01em" }}>RIB Global Revenue Summit 2027</span>
+            <span style={{ color: C.white, fontWeight: 700, fontSize: 22, letterSpacing: "0.01em", lineHeight: 1.2 }}>RIB Uplift 2027 | Global Revenue Summit</span>
           </div>
           <p style={{ color: "#B9C4D6" }} className="text-[12px]">Welcome back,</p>
           <h1 style={{ color: C.white }} className="text-[22px] font-bold mb-4">{user.name.split(" ")[0]}</h1>
