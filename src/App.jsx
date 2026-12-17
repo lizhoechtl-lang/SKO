@@ -88,7 +88,8 @@ function TrackTag({ track, size = "sm" }) {
   const fs = size === "sm" ? 10 : 11;
   return <span style={{ background: color + "1A", color, padding: pad, borderRadius: 6, fontSize: fs, fontWeight: 700, letterSpacing: "0.03em" }} className="uppercase whitespace-nowrap">{track}</span>;
 }
-function Avatar({ initials, color, size = 40 }) {
+function Avatar({ initials, color, size = 40, photo }) {
+  if (photo) return <img src={photo} alt="" style={{ width: size, height: size, borderRadius: "50%", objectFit: "cover" }} className="flex-shrink-0" />;
   return <div style={{ width: size, height: size, borderRadius: "50%", background: color, color: C.white, fontSize: size * 0.36, fontWeight: 700 }} className="flex items-center justify-center flex-shrink-0">{initials}</div>;
 }
 function WorldArcBg() {
@@ -440,7 +441,7 @@ function SessionDetail({ session, itinerary, toggleSave, onClose, onOpenSpeaker,
                 const sp = findSpeaker(speakers, id);
                 return (
                   <button key={id} onClick={() => onOpenSpeaker(sp)} style={{ borderColor: C.cloud }} className="w-full border rounded-xl p-3 flex items-center gap-3 text-left">
-                    <Avatar initials={sp.initials} color={sp.color} />
+                    <Avatar photo={sp.photo} initials={sp.initials} color={sp.color} />
                     <div className="min-w-0"><p style={{ color: C.navy }} className="font-semibold text-[13.5px]">{sp.name}</p><p style={{ color: C.slate }} className="text-[12px] truncate">{sp.title}, {sp.company}</p></div>
                     <ChevronRight size={15} color={C.slate} className="ml-auto flex-shrink-0" />
                   </button>
@@ -469,10 +470,10 @@ function SpeakerDetail({ sp, onClose, onOpenSession }) {
       <AppBar title="Speaker" onBack={onClose} />
       <div className="flex-1 overflow-y-auto px-5 py-6">
         <div className="flex items-center gap-4">
-          <Avatar initials={sp.initials} color={sp.color} size={58} />
+          <Avatar photo={sp.photo} initials={sp.initials} color={sp.color} size={58} />
           <div><p style={{ color: C.navy }} className="font-bold text-[17px] leading-tight">{sp.name}</p><p style={{ color: C.slate }} className="text-[13px] mt-0.5">{sp.title}</p><p style={{ color: C.slate }} className="text-[13px] flex items-center gap-1"><Building2 size={12} />{sp.company}</p></div>
         </div>
-        <p style={{ color: C.navy }} className="text-[14px] leading-relaxed mt-5">{sp.bio}</p>
+        <RichText text={sp.bio} style={{ color: C.navy }} className="text-[14px] leading-relaxed mt-5" />
         <div className="mt-6">
           <Eyebrow color={C.slate}>Sessions</Eyebrow>
           <div className="mt-3 space-y-2.5">
@@ -868,7 +869,7 @@ function SpeakersView({ onOpenSpeaker }) {
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2.5" style={{ background: C.bg }}>
         {list.map((sp) => (
           <button key={sp.id} onClick={() => onOpenSpeaker(sp)} style={{ borderColor: C.cloud }} className="w-full bg-white border rounded-2xl p-3.5 flex items-center gap-3 text-left">
-            <Avatar initials={sp.initials} color={sp.color} size={46} />
+            <Avatar photo={sp.photo} initials={sp.initials} color={sp.color} size={46} />
             <div className="min-w-0"><p style={{ color: C.navy }} className="font-semibold text-[14px]">{sp.name}</p><p style={{ color: C.slate }} className="text-[12px] truncate">{sp.title}, {sp.company}</p></div>
             <ChevronRight size={16} color={C.slate} className="ml-auto flex-shrink-0" />
           </button>
@@ -1582,8 +1583,10 @@ function PollBuilderView({ user }) {
 function SpeakerForm({ speaker, onClose, onSaved }) {
   const isNew = !speaker;
   const [form, setForm] = useState(speaker ? {
-    id: speaker.id, name: speaker.name, title: speaker.title, company: speaker.company, color: speaker.color, bio: speaker.bio,
-  } : { id: "", name: "", title: "", company: "RIB", color: "#0064B1", bio: "" });
+    id: speaker.id, name: speaker.name, title: speaker.title, company: speaker.company, color: speaker.color, bio: speaker.bio || "", photo: speaker.photo || "",
+  } : { id: "", name: "", title: "", company: "RIB", color: "#0064B1", bio: "", photo: "" });
+  const fileRef = useRef(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -1594,11 +1597,29 @@ function SpeakerForm({ speaker, onClose, onSaved }) {
     try {
       const initials = form.name.trim().split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
       await api.upsertSpeaker(form.id.trim(), {
-        name: form.name.trim(), title: form.title.trim(), company: form.company.trim(), color: form.color, initials, bio: form.bio.trim(),
+        name: form.name.trim(), title: form.title.trim(), company: form.company.trim(), color: form.color, initials, bio: form.bio.trim(), photo: form.photo || "",
       });
       onSaved();
     } catch { setError("Couldn't save — try again."); }
     setSaving(false);
+  };
+  // Crop to a centered square, shrink to 400px, store as a small JPEG in the speaker record.
+  const pickPhoto = (file) => {
+    if (!file) return;
+    setPhotoBusy(true); setError("");
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const side = Math.min(img.width, img.height);
+      const out = Math.min(400, side);
+      const cv = document.createElement("canvas");
+      cv.width = out; cv.height = out;
+      cv.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 3, side, side, 0, 0, out, out);
+      set("photo", cv.toDataURL("image/jpeg", 0.82));
+      URL.revokeObjectURL(url); setPhotoBusy(false);
+    };
+    img.onerror = () => { setError("That file couldn't be read as an image."); setPhotoBusy(false); };
+    img.src = url;
   };
   const remove = async () => {
     setSaving(true);
@@ -1613,13 +1634,24 @@ function SpeakerForm({ speaker, onClose, onSaved }) {
       <Field label="Full name"><input value={form.name} onChange={(e) => set("name", e.target.value)} style={inputStyle} className={inputCls} /></Field>
       <Field label="Title"><input value={form.title} onChange={(e) => set("title", e.target.value)} style={inputStyle} className={inputCls} /></Field>
       <Field label="Company"><input value={form.company} onChange={(e) => set("company", e.target.value)} style={inputStyle} className={inputCls} /></Field>
-      <Field label="Avatar color">
+      <Field label="Head shot">
+        <div className="flex items-center gap-3">
+          <Avatar photo={form.photo} initials={(form.name || "?").trim().split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()} color={form.color} size={64} />
+          <div className="flex flex-col gap-1.5">
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { pickPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+            <button type="button" onClick={() => fileRef.current && fileRef.current.click()} disabled={photoBusy} style={{ borderColor: C.cloud, color: C.blue }} className="border rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-50">{photoBusy ? "Processing…" : form.photo ? "Replace photo" : "Upload photo"}</button>
+            {form.photo && <button type="button" onClick={() => set("photo", "")} style={{ color: "#C0342C" }} className="text-[12px] font-semibold text-left">Remove photo</button>}
+          </div>
+        </div>
+        <p style={{ color: C.slate }} className="text-[11px] mt-1.5">Any image works — it's cropped to a square automatically. Faces near the top of the photo crop best.</p>
+      </Field>
+      <Field label="Avatar color (used when there's no photo)">
         <div className="flex items-center gap-2">
           <input type="color" value={form.color} onChange={(e) => set("color", e.target.value)} style={{ width: 44, height: 40, borderColor: C.cloud }} className="border rounded-lg" />
           <input value={form.color} onChange={(e) => set("color", e.target.value)} style={inputStyle} className={inputCls} />
         </div>
       </Field>
-      <Field label="Bio"><textarea value={form.bio} onChange={(e) => set("bio", e.target.value)} rows={4} style={inputStyle} className={inputCls + " resize-none"} /></Field>
+      <Field label="Bio"><RichEditor value={form.bio} onChange={(v) => set("bio", v)} rows={6} placeholder="Select text, then tap B, I or a color. Leave a blank line between paragraphs." /></Field>
       {error && <p style={{ color: "#C0342C" }} className="text-[12px] mb-2">{error}</p>}
       <button onClick={save} disabled={saving} style={{ background: C.blue }} className="w-full text-white rounded-xl py-3 font-semibold text-[14px] disabled:opacity-60 mt-1">
         {saving ? "Saving…" : "Save speaker"}
@@ -1647,7 +1679,7 @@ function SpeakerBuilderView({ user }) {
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2.5" style={{ background: C.bg }}>
         {speakers.map((sp) => (
           <button key={sp.id} onClick={() => setEditing(sp)} style={{ borderColor: C.cloud }} className="w-full bg-white border rounded-2xl p-3.5 flex items-center gap-3 text-left">
-            <Avatar initials={sp.initials} color={sp.color} size={44} />
+            <Avatar photo={sp.photo} initials={sp.initials} color={sp.color} size={44} />
             <div className="min-w-0 flex-1"><p style={{ color: C.navy }} className="font-semibold text-[14px]">{sp.name}</p><p style={{ color: C.slate }} className="text-[12px] truncate">{sp.title}{sp.title && sp.company ? ", " : ""}{sp.company}</p></div>
             <Edit3 size={14} color={C.slate} className="flex-shrink-0" />
           </button>
@@ -1821,22 +1853,43 @@ function RichText({ text, style, className }) {
   return <p style={{ whiteSpace: "pre-line", ...style }} className={className}>{parseRich(text || "")}</p>;
 }
 
+function RichEditor({ value, onChange, rows = 6, placeholder, showPreview = true }) {
+  const taRef = useRef(null);
+  // Wrap the selected text (or insert an empty pair) with formatting markers.
+  const wrap = (open, close) => {
+    const ta = taRef.current;
+    const a = ta ? ta.selectionStart : value.length;
+    const b = ta ? ta.selectionEnd : value.length;
+    onChange(value.slice(0, a) + open + value.slice(a, b) + close + value.slice(b));
+    setTimeout(() => { if (ta) { ta.focus(); ta.setSelectionRange(a + open.length, b + open.length); } }, 0);
+  };
+  return (
+    <div>
+      <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => wrap("[b]", "[/b]")} style={{ borderColor: C.cloud, color: C.navy }} className="border rounded-md w-8 h-8 text-[14px] font-extrabold">B</button>
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => wrap("[i]", "[/i]")} style={{ borderColor: C.cloud, color: C.navy }} className="border rounded-md w-8 h-8 text-[14px] italic font-semibold">I</button>
+        <span style={{ background: C.cloud }} className="w-px h-5 mx-0.5" />
+        {Object.entries(RICH_COLORS).map(([name, hex]) => (
+          <button key={name} type="button" title={name} onMouseDown={(e) => e.preventDefault()} onClick={() => wrap(`[${name}]`, `[/${name}]`)} style={{ borderColor: C.cloud }} className="border rounded-md w-8 h-8 flex items-center justify-center"><span style={{ background: hex }} className="w-4 h-4 rounded-full block" /></button>
+        ))}
+      </div>
+      <textarea ref={taRef} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} rows={rows} style={{ borderColor: C.cloud }} className="w-full border rounded-lg px-3 py-2 text-[13px] mb-2 outline-none resize-y" />
+      {showPreview && value.trim() && (
+        <div style={{ borderColor: C.cloud, background: C.bg }} className="border rounded-lg px-3 py-2 mb-2">
+          <p style={{ color: C.slate }} className="text-[10px] font-bold uppercase tracking-wide mb-1">Preview</p>
+          <RichText text={value} style={{ color: C.slate }} className="text-[13px] leading-relaxed" />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AnnouncementsView({ user, announcements, refresh }) {
   const [text, setText] = useState("");
   const [title, setTitle] = useState("");
   const [posting, setPosting] = useState(false);
   const [confirmId, setConfirmId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
-  const taRef = useRef(null);
-
-  // Wrap the selected text (or insert an empty pair) with formatting markers.
-  const wrap = (open, close) => {
-    const ta = taRef.current;
-    const a = ta ? ta.selectionStart : text.length;
-    const b = ta ? ta.selectionEnd : text.length;
-    setText(text.slice(0, a) + open + text.slice(a, b) + close + text.slice(b));
-    setTimeout(() => { if (ta) { ta.focus(); ta.setSelectionRange(a + open.length, b + open.length); } }, 0);
-  };
 
   const post = async () => {
     if (!title.trim() || !text.trim()) return;
@@ -1876,21 +1929,7 @@ function AnnouncementsView({ user, announcements, refresh }) {
           <div style={{ borderColor: C.blue }} className="bg-white border-2 rounded-2xl p-3.5 mb-1">
             <p style={{ color: C.blue }} className="text-[10.5px] font-bold uppercase tracking-wide mb-2">Post as organizer</p>
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" style={{ borderColor: C.cloud }} className="w-full border rounded-lg px-3 py-2 text-[13px] mb-2 outline-none" />
-            <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => wrap("[b]", "[/b]")} style={{ borderColor: C.cloud, color: C.navy }} className="border rounded-md w-8 h-8 text-[14px] font-extrabold">B</button>
-              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => wrap("[i]", "[/i]")} style={{ borderColor: C.cloud, color: C.navy }} className="border rounded-md w-8 h-8 text-[14px] italic font-semibold">I</button>
-              <span style={{ background: C.cloud }} className="w-px h-5 mx-0.5" />
-              {Object.entries(RICH_COLORS).map(([name, hex]) => (
-                <button key={name} type="button" title={name} onMouseDown={(e) => e.preventDefault()} onClick={() => wrap(`[${name}]`, `[/${name}]`)} style={{ borderColor: C.cloud }} className="border rounded-md w-8 h-8 flex items-center justify-center"><span style={{ background: hex }} className="w-4 h-4 rounded-full block" /></button>
-              ))}
-            </div>
-            <textarea ref={taRef} value={text} onChange={(e) => setText(e.target.value)} placeholder="Message — select text, then tap B, I or a color. Leave a blank line between paragraphs." rows={7} style={{ borderColor: C.cloud }} className="w-full border rounded-lg px-3 py-2 text-[13px] mb-2 outline-none resize-y" />
-            {text.trim() && (
-              <div style={{ borderColor: C.cloud, background: C.bg }} className="border rounded-lg px-3 py-2 mb-2">
-                <p style={{ color: C.slate }} className="text-[10px] font-bold uppercase tracking-wide mb-1">Preview</p>
-                <RichText text={text} style={{ color: C.slate }} className="text-[13px] leading-relaxed" />
-              </div>
-            )}
+            <RichEditor value={text} onChange={setText} rows={7} placeholder="Message — select text, then tap B, I or a color. Leave a blank line between paragraphs." />
             <button onClick={post} disabled={posting} style={{ background: C.blue }} className="text-white text-[12.5px] font-semibold rounded-lg px-3.5 py-2">{posting ? "Posting…" : "Post announcement"}</button>
           </div>
         )}
