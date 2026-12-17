@@ -346,6 +346,7 @@ function HomeView({ user, announcements, setView, openSession, itinerary, goNetw
             const Icon = c.icon;
             return <button key={c.id} onClick={() => setView(c.id)} style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl p-4 text-left"><Icon size={18} color={C.blue} /><p style={{ color: C.navy }} className="font-semibold text-[13px] mt-2.5">{c.label}</p></button>;
           })}
+          <button onClick={() => setView("messages")} style={{ borderColor: C.cloud }} className="col-span-2 bg-white border rounded-2xl p-4 text-left"><MessageCircle size={18} color={C.blue} /><p style={{ color: C.navy }} className="font-semibold text-[13px] mt-2.5">Message Organizers</p></button>
         </div>
       </div>
     </div>
