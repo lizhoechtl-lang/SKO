@@ -3,7 +3,7 @@ import {
   Home, CalendarDays, Users, Radio, MoreHorizontal, MapPin, Clock, Heart,
   ChevronRight, ChevronLeft, Search, Bell, LogOut, Send, ThumbsUp,
   BarChart3, Plus, Check, Mic2, Coffee, Ship, PartyPopper, Mail,
-  ArrowRight, Sparkles, Building2, Star, Briefcase, Navigation, Shield, Lock, Trash2, MessageCircle, X, Edit3, Tag, ZoomIn, ZoomOut, Layers
+  ArrowRight, Sparkles, Building2, Star, Briefcase, Navigation, Shield, Lock, Trash2, MessageCircle, X, Edit3, Tag, ZoomIn, ZoomOut, Layers, ThumbsDown, Cloud
 } from "lucide-react";
 import { signInWithPassword, getCurrentUser, onAuthChange, signOut } from "./firebaseClient";
 import * as api from "./api";
@@ -242,7 +242,7 @@ function BottomNav({ view, setView }) {
   return (
     <div style={{ borderColor: C.cloud, paddingBottom: "env(safe-area-inset-bottom)" }} className="flex-shrink-0 border-t bg-white flex items-stretch">
       {items.map((it) => {
-        const active = view === it.id || (it.id === "more" && ["speakers","network","venue","announcements","profile","allowlist","organizers","groups","messages","inbox","chats","agendaBuilder","speakerBuilder","venueBuilder"].includes(view));
+        const active = view === it.id || (it.id === "more" && ["speakers","network","venue","announcements","profile","allowlist","organizers","groups","messages","inbox","chats","agendaBuilder","speakerBuilder","venueBuilder","pollBuilder"].includes(view));
         const Icon = it.icon;
         return (
           <button key={it.id} onClick={() => setView(it.id)} className="flex-1 flex flex-col items-center justify-center gap-1 py-2.5">
@@ -266,7 +266,7 @@ function daysUntil(dateStr) {
   const target = new Date(dateStr + "T00:00:00");
   return Math.ceil((target - now) / (1000 * 60 * 60 * 24));
 }
-function HomeView({ user, announcements, setView, openSession, itinerary, goNetwork }) {
+function HomeView({ user, announcements, setView, openSession, itinerary, goNetwork, openPolls = [], goLivePoll }) {
   const { sessions, days } = useContent();
   const { pendingIncoming, unreadChats } = useNet();
   const d = daysUntil(days[0]?.date || "2027-01-25");
@@ -302,6 +302,13 @@ function HomeView({ user, announcements, setView, openSession, itinerary, goNetw
             <div style={{ background: C.blue + "15" }} className="rounded-full p-2 flex-shrink-0"><Bell size={15} color={C.blue} /></div>
             <div className="min-w-0"><p style={{ color: C.slate }} className="text-[10px] font-bold uppercase tracking-wide">Latest announcement</p><p style={{ color: C.navy }} className="text-[13px] font-semibold truncate">{latest.title}</p></div>
             <ChevronRight size={16} color={C.slate} className="ml-auto flex-shrink-0 mt-1" />
+          </button>
+        )}
+        {openPolls.length > 0 && (
+          <button onClick={() => goLivePoll(openPolls[0].sessionId)} style={{ borderColor: C.green }} className="w-full bg-white border-2 rounded-2xl px-4 py-3.5 text-left flex items-center gap-3 shadow-sm mt-3">
+            <div style={{ background: C.green + "18" }} className="rounded-full p-2 flex-shrink-0"><BarChart3 size={15} color={C.green} /></div>
+            <div className="min-w-0"><p style={{ color: C.navy }} className="text-[13px] font-semibold">{openPolls.length === 1 ? "A live poll is open" : `${openPolls.length} live polls are open`}</p><p style={{ color: C.slate }} className="text-[11.5px] truncate">{openPolls[0].question}</p></div>
+            <ChevronRight size={16} color={C.slate} className="ml-auto flex-shrink-0" />
           </button>
         )}
         {pendingIncoming.length > 0 && (
@@ -516,50 +523,291 @@ function ItineraryView({ itinerary, toggleSave, openSession, lockedIds = [] }) {
 }
 
 /* ---------------------------------------------------------------------- */
+/*  LIVE POLLS — multiple choice, word cloud, star / thumbs ratings       */
+/*  Polls are created by organizers (Poll Builder). One response per      */
+/*  attendee per poll. Results are aggregated on the organizer's device   */
+/*  and published onto the poll itself, so attendees never have to read   */
+/*  every individual answer.                                              */
+/* ---------------------------------------------------------------------- */
+const EVENT_SESSION_ID = "__event__";
+const POLL_KINDS = [
+  ["choice", "Multiple choice"],
+  ["wordcloud", "Word cloud"],
+  ["stars", "Rating — stars"],
+  ["thumbs", "Rating — thumbs up / down"],
+];
+const POLL_KIND_ICON = { choice: BarChart3, wordcloud: Cloud, stars: Star, thumbs: ThumbsUp };
+const RESULT_MODES = [
+  ["afterClose", "Show results after I close the poll"],
+  ["live", "Show results live as people answer"],
+  ["hidden", "Don't show results to attendees"],
+];
+const CLOUD_COLORS = [C.blue, C.navy, C.green, C.purple, C.amber, "#4A9FE0"];
+
+const normWord = (w) => String(w).toLowerCase().replace(/\s+/g, " ").trim().slice(0, 30);
+
+// Turns the raw responses into the small summary that gets displayed.
+function aggregatePoll(poll, responses) {
+  const total = responses.length;
+  if (poll.kind === "choice") {
+    const counts = {};
+    responses.forEach((r) => { if (r.optionId) counts[r.optionId] = (counts[r.optionId] || 0) + 1; });
+    return { total, counts };
+  }
+  if (poll.kind === "wordcloud") {
+    const freq = {};
+    responses.forEach((r) => (r.words || []).forEach((w) => { const k = normWord(w); if (k) freq[k] = (freq[k] || 0) + 1; }));
+    const words = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 40).map(([w, n]) => ({ w, n }));
+    return { total, words };
+  }
+  if (poll.kind === "stars") {
+    const dist = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    let sum = 0;
+    responses.forEach((r) => { if (r.value >= 1 && r.value <= 5) { dist[r.value] += 1; sum += r.value; } });
+    return { total, avg: total ? Math.round((sum / total) * 10) / 10 : 0, dist };
+  }
+  let up = 0, down = 0;
+  responses.forEach((r) => { if (r.value === 1) up += 1; else if (r.value === -1) down += 1; });
+  return { total, up, down };
+}
+
+function sessionLabelFor(sessions, days, id) {
+  if (id === EVENT_SESSION_ID) return "Whole event";
+  const s = sessions.find((x) => x.id === id);
+  return s ? `${dayInfo(days, s.day).label} · ${s.start} — ${s.title}` : "Unknown session";
+}
+
+function Bar({ pct, label, value, color }) {
+  return (
+    <div style={{ borderColor: C.cloud }} className="border rounded-xl p-2.5 relative overflow-hidden">
+      <div style={{ background: (color || C.blue) + "22", width: `${pct}%` }} className="absolute inset-y-0 left-0 transition-all" />
+      <div className="relative flex items-center justify-between gap-2">
+        <span style={{ color: C.navy }} className="text-[13px] font-medium">{label}</span>
+        <span style={{ color: color || C.blue }} className="text-[12px] font-bold flex-shrink-0">{value}</span>
+      </div>
+    </div>
+  );
+}
+
+function PollResults({ poll, results }) {
+  if (!results) return null;
+  const total = results.total || 0;
+  const countLine = <p style={{ color: C.slate }} className="text-[11px] mt-2.5">{total} response{total !== 1 ? "s" : ""}</p>;
+
+  if (poll.kind === "choice") {
+    return (
+      <div>
+        <div className="space-y-2">
+          {(poll.options || []).map((o) => {
+            const n = results.counts?.[o.id] || 0;
+            const pct = total ? Math.round((n / total) * 100) : 0;
+            return <Bar key={o.id} pct={pct} label={o.label} value={`${pct}%`} />;
+          })}
+        </div>
+        {countLine}
+      </div>
+    );
+  }
+
+  if (poll.kind === "wordcloud") {
+    const words = results.words || [];
+    const max = Math.max(1, ...words.map((x) => x.n));
+    return (
+      <div>
+        {words.length === 0 ? <p style={{ color: C.slate }} className="text-[12.5px] text-center py-4">No words yet.</p> : (
+          <div className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1.5 py-2">
+            {words.map((x, i) => (
+              <span key={x.w} style={{ fontSize: 13 + Math.round((x.n / max) * 24), color: CLOUD_COLORS[i % CLOUD_COLORS.length], fontWeight: x.n === max ? 800 : 600, lineHeight: 1.15 }}>{x.w}</span>
+            ))}
+          </div>
+        )}
+        <p style={{ color: C.slate }} className="text-[11px] mt-1 text-center">{total} participant{total !== 1 ? "s" : ""}</p>
+      </div>
+    );
+  }
+
+  if (poll.kind === "stars") {
+    const avg = results.avg || 0;
+    return (
+      <div>
+        <div className="text-center mb-3">
+          <p style={{ color: C.navy }} className="text-[34px] font-extrabold leading-none">{avg.toFixed(1)}<span style={{ color: C.slate }} className="text-[14px] font-semibold"> / 5</span></p>
+          <div className="flex justify-center gap-1 mt-1.5">{[1, 2, 3, 4, 5].map((n) => <Star key={n} size={18} color={C.amber} fill={avg >= n - 0.25 ? C.amber : "none"} />)}</div>
+        </div>
+        <div className="space-y-1.5">
+          {[5, 4, 3, 2, 1].map((n) => {
+            const c = results.dist?.[n] || 0;
+            return <Bar key={n} pct={total ? Math.round((c / total) * 100) : 0} label={`${n} ★`} value={c} color={C.amber} />;
+          })}
+        </div>
+        {countLine}
+      </div>
+    );
+  }
+
+  const up = results.up || 0, down = results.down || 0;
+  return (
+    <div>
+      <div className="space-y-2">
+        <Bar pct={total ? Math.round((up / total) * 100) : 0} label="👍 Thumbs up" value={up} color={C.green} />
+        <Bar pct={total ? Math.round((down / total) * 100) : 0} label="👎 Thumbs down" value={down} color="#C0342C" />
+      </div>
+      {countLine}
+    </div>
+  );
+}
+
+function PollCard({ poll, user }) {
+  const maxWords = poll.maxWords || 3;
+  const [mine, setMine] = useState(undefined); // undefined = loading, null = not answered
+  const [words, setWords] = useState(Array(maxWords).fill(""));
+  const [picked, setPicked] = useState(null);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const Icon = POLL_KIND_ICON[poll.kind] || BarChart3;
+
+  useEffect(() => api.subscribeMyPollResponse(poll.id, user.email, (r) => setMine(r)), [poll.id, user.email]);
+
+  const closed = poll.status === "closed";
+  const responded = !!mine;
+  const showResults = !!poll.results && poll.resultsMode !== "hidden" && (responded || closed);
+  const canAnswer = !closed && mine === null;
+  const cleanWords = words.map((w) => w.trim().slice(0, 30)).filter(Boolean);
+  const ready = poll.kind === "wordcloud" ? cleanWords.length > 0 : picked !== null;
+
+  const submit = async () => {
+    if (!ready) return;
+    setSending(true); setError("");
+    try {
+      const payload = poll.kind === "choice" ? { optionId: picked } : poll.kind === "wordcloud" ? { words: cleanWords } : { value: picked };
+      await api.submitPollResponse(poll.id, user.email, payload);
+    } catch { setError("Couldn't send your answer — the poll may have just closed."); }
+    setSending(false);
+  };
+
+  return (
+    <div style={{ borderColor: poll.status === "open" ? C.blue : C.cloud }} className="bg-white border rounded-2xl p-4">
+      <div className="flex items-center gap-2 mb-2.5">
+        <Icon size={15} color={C.blue} />
+        <p style={{ color: C.slate }} className="text-[10.5px] font-bold uppercase tracking-wide">{POLL_KINDS.find((k) => k[0] === poll.kind)?.[1] || "Poll"}</p>
+        {poll.status === "open"
+          ? <span style={{ background: C.green + "18", color: C.green }} className="ml-auto text-[10px] font-bold rounded-full px-2 py-0.5 flex items-center gap-1"><span style={{ background: C.green }} className="w-1.5 h-1.5 rounded-full" />LIVE</span>
+          : <span style={{ background: C.bg, color: C.slate }} className="ml-auto text-[10px] font-bold rounded-full px-2 py-0.5">CLOSED</span>}
+      </div>
+      <p style={{ color: C.navy }} className="font-semibold text-[14px] mb-3">{poll.question}</p>
+
+      {mine === undefined && <p style={{ color: C.slate }} className="text-[12px]">Loading…</p>}
+
+      {canAnswer && (
+        <>
+          {poll.kind === "choice" && (
+            <div className="space-y-2">
+              {(poll.options || []).map((o) => (
+                <button key={o.id} onClick={() => setPicked(o.id)} style={{ borderColor: picked === o.id ? C.blue : C.cloud, background: picked === o.id ? C.blue + "12" : C.white }} className="w-full border rounded-xl p-2.5 text-left flex items-center gap-2.5">
+                  <span style={{ borderColor: picked === o.id ? C.blue : C.cloud, background: picked === o.id ? C.blue : "transparent" }} className="w-4 h-4 rounded-full border-2 flex-shrink-0" />
+                  <span style={{ color: C.navy }} className="text-[13px] font-medium">{o.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {poll.kind === "wordcloud" && (
+            <div className="space-y-2">
+              <p style={{ color: C.slate }} className="text-[11.5px]">Add up to {maxWords} word{maxWords > 1 ? "s" : ""} or short phrase{maxWords > 1 ? "s" : ""}.</p>
+              {words.map((w, i) => (
+                <input key={i} value={w} maxLength={30} onChange={(e) => setWords(words.map((x, j) => (j === i ? e.target.value : x)))} placeholder={`Word ${i + 1}`} style={{ borderColor: C.cloud }} className="w-full border rounded-xl px-3.5 py-2.5 text-[13px] outline-none" />
+              ))}
+            </div>
+          )}
+          {poll.kind === "stars" && (
+            <div className="flex justify-center gap-2 py-2">
+              {[1, 2, 3, 4, 5].map((n) => <button key={n} onClick={() => setPicked(n)}><Star size={34} color={C.amber} fill={picked !== null && picked >= n ? C.amber : "none"} /></button>)}
+            </div>
+          )}
+          {poll.kind === "thumbs" && (
+            <div className="flex justify-center gap-4 py-2">
+              {[[1, ThumbsUp, C.green], [-1, ThumbsDown, "#C0342C"]].map(([v, TIcon, col]) => (
+                <button key={v} onClick={() => setPicked(v)} style={{ borderColor: picked === v ? col : C.cloud, background: picked === v ? col + "15" : C.white }} className="border-2 rounded-2xl w-24 h-16 flex items-center justify-center">
+                  <TIcon size={28} color={col} fill={picked === v ? col : "none"} />
+                </button>
+              ))}
+            </div>
+          )}
+          {error && <p style={{ color: "#C0342C" }} className="text-[12px] mt-2">{error}</p>}
+          <button onClick={submit} disabled={!ready || sending} style={{ background: C.blue }} className="w-full text-white rounded-xl py-2.5 mt-3 font-semibold text-[13px] disabled:opacity-50">{sending ? "Sending…" : "Submit answer"}</button>
+        </>
+      )}
+
+      {mine !== undefined && !canAnswer && (
+        <>
+          {responded && <p style={{ color: C.green }} className="text-[12px] font-semibold mb-2.5 flex items-center gap-1"><Check size={13} /> Thanks — your answer is in.</p>}
+          {!responded && closed && <p style={{ color: C.slate }} className="text-[12px] mb-2.5">This poll is closed.</p>}
+          {showResults
+            ? <PollResults poll={poll} results={poll.results} />
+            : responded && poll.resultsMode !== "hidden" && <p style={{ color: C.slate }} className="text-[11.5px]">Results will appear here when the organizers share them.</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+function PollsSection({ user, sessionId }) {
+  const [polls, setPolls] = useState(null);
+  useEffect(() => {
+    setPolls(null);
+    if (!sessionId) return;
+    return api.subscribePollsForSession(sessionId, (rows) => setPolls(rows));
+  }, [sessionId]);
+
+  if (polls === null) return <p style={{ color: C.slate }} className="text-[13px] text-center py-6">Loading polls…</p>;
+  const visible = polls.filter((p) => p.status !== "draft").sort((a, b) => (a.status === "open" ? 0 : 1) - (b.status === "open" ? 0 : 1) || (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  if (!visible.length) {
+    return (
+      <div style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl p-4">
+        <div className="flex items-center gap-2 mb-2"><BarChart3 size={15} color={C.blue} /><p style={{ color: C.slate }} className="text-[10.5px] font-bold uppercase tracking-wide">Live polls</p></div>
+        <p style={{ color: C.slate }} className="text-[12.5px]">Organizers haven't opened a poll here yet. When they do, it appears on this screen.</p>
+      </div>
+    );
+  }
+  return <div className="space-y-3">{visible.map((p) => <PollCard key={p.id} poll={p} user={user} />)}</div>;
+}
+
+/* ---------------------------------------------------------------------- */
 /*  LIVE: POLLS & Q&A                                                       */
 /* ---------------------------------------------------------------------- */
-function LiveView({ user }) {
+function LiveView({ user, initialSessionId, openPolls = [] }) {
   const { sessions, days } = useContent();
   const liveSessions = sessions.filter((s) => s.track !== "Social");
   const [sessionId, setSessionId] = useState(null);
-  const [poll, setPoll] = useState(null);
   const [qa, setQa] = useState([]);
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(true);
-  const activeSessionId = sessionId ?? liveSessions[0]?.id ?? "";
 
-  const load = useCallback(async () => {
+  useEffect(() => { if (initialSessionId) setSessionId(initialSessionId); }, [initialSessionId]);
+  const activeSessionId = sessionId ?? openPolls[0]?.sessionId ?? liveSessions[0]?.id ?? EVENT_SESSION_ID;
+  const isEvent = activeSessionId === EVENT_SESSION_ID;
+  const openIds = new Set(openPolls.map((p) => p.sessionId));
+
+  const loadQa = useCallback(async () => {
     if (!activeSessionId) { setLoading(false); return; }
     setLoading(true);
-    const [p, q] = await Promise.all([api.getPoll(activeSessionId), api.getQuestions(activeSessionId)]);
-    setPoll(p || { question: "Organizers haven't opened a poll for this session yet.", options: [], voters: [] });
-    setQa(q);
+    setQa(await api.getQuestions(activeSessionId));
     setLoading(false);
   }, [activeSessionId]);
 
-  useEffect(() => { load(); }, [load]);
-
+  useEffect(() => { loadQa(); }, [loadQa]);
   useEffect(() => {
     if (!activeSessionId) return;
-    const unsubVotes = api.subscribePollVotes(activeSessionId, load);
-    const unsubQa = api.subscribeQuestions(activeSessionId, load);
-    return () => { unsubVotes(); unsubQa(); };
-  }, [activeSessionId, load]);
+    const unsub = api.subscribeQuestions(activeSessionId, loadQa);
+    return () => unsub();
+  }, [activeSessionId, loadQa]);
 
-  const vote = async (optId) => {
-    if (poll.voters.includes(user.email)) return;
-    try { await api.castVote(activeSessionId, user.email, optId); await load(); } catch {}
-  };
   const submitQuestion = async () => {
     if (!question.trim()) return;
     await api.postQuestion(activeSessionId, user.email, user.name, question.trim());
     setQuestion("");
-    await load();
+    await loadQa();
   };
-  const upvote = async (id) => { await api.upvoteQuestion(id, user.email); await load(); };
-
-  const totalVotes = poll ? poll.options.reduce((a, o) => a + o.votes, 0) : 0;
-  const hasVoted = poll && poll.voters.includes(user.email);
+  const upvote = async (id) => { await api.upvoteQuestion(id, user.email); await loadQa(); };
   const sortedQa = [...qa].sort((a, b) => b.upvotes.length - a.upvotes.length);
 
   return (
@@ -567,52 +815,33 @@ function LiveView({ user }) {
       <AppBar title="Live: Polls & Q&A" />
       <div style={{ borderColor: C.cloud }} className="px-4 py-3 border-b flex-shrink-0">
         <select value={activeSessionId} onChange={(e) => setSessionId(e.target.value)} style={{ borderColor: C.cloud, color: C.navy }} className="w-full border rounded-xl px-3 py-2.5 text-[13px] font-medium">
-          {liveSessions.map((s) => <option key={s.id} value={s.id}>{dayInfo(days, s.day).label} · {s.start} — {s.title}</option>)}
+          <option value={EVENT_SESSION_ID}>{openIds.has(EVENT_SESSION_ID) ? "● " : ""}Whole event</option>
+          {liveSessions.map((s) => <option key={s.id} value={s.id}>{openIds.has(s.id) ? "● " : ""}{dayInfo(days, s.day).label} · {s.start} — {s.title}</option>)}
         </select>
+        {openPolls.length > 0 && <p style={{ color: C.green }} className="text-[11px] font-semibold mt-1.5">● marks sessions with a live poll open right now</p>}
       </div>
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5" style={{ background: C.bg }}>
-        {loading ? <p style={{ color: C.slate }} className="text-[13px] text-center pt-8">Loading…</p> : (
-          <>
-            <div style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl p-4">
-              <div className="flex items-center gap-2 mb-2.5"><BarChart3 size={15} color={C.blue} /><p style={{ color: C.slate }} className="text-[10.5px] font-bold uppercase tracking-wide">Live poll</p></div>
-              <p style={{ color: C.navy }} className="font-semibold text-[14px] mb-3">{poll.question}</p>
-              <div className="space-y-2">
-                {poll.options.map((o) => {
-                  const pct = totalVotes > 0 ? Math.round((o.votes / totalVotes) * 100) : 0;
-                  return (
-                    <button key={o.id} disabled={hasVoted} onClick={() => vote(o.id)} style={{ borderColor: C.cloud }} className="w-full border rounded-xl p-2.5 relative overflow-hidden text-left">
-                      {hasVoted && <div style={{ background: C.blue + "18", width: `${pct}%` }} className="absolute inset-y-0 left-0 transition-all" />}
-                      <div className="relative flex items-center justify-between gap-2">
-                        <span style={{ color: C.navy }} className="text-[13px] font-medium">{o.label}</span>
-                        {hasVoted && <span style={{ color: C.blue }} className="text-[12px] font-bold flex-shrink-0">{pct}%</span>}
-                      </div>
-                    </button>
-                  );
-                })}
+        <PollsSection user={user} sessionId={activeSessionId} />
+        <div>
+          <div className="flex items-center gap-2 mb-2.5 px-1"><Sparkles size={15} color={C.blue} /><p style={{ color: C.slate }} className="text-[10.5px] font-bold uppercase tracking-wide">{isEvent ? "Ask the organizers" : "Ask the speakers"}</p></div>
+          <div className="flex gap-2 mb-3">
+            <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Type your question…" style={{ borderColor: C.cloud }} className="flex-1 border rounded-xl px-3.5 py-2.5 text-[13px] outline-none bg-white" onKeyDown={(e) => e.key === "Enter" && submitQuestion()} />
+            <button onClick={submitQuestion} style={{ background: C.blue }} className="rounded-xl px-3.5 flex items-center justify-center flex-shrink-0"><Send size={16} color={C.white} /></button>
+          </div>
+          <div className="space-y-2">
+            {loading && <p style={{ color: C.slate }} className="text-[12.5px] text-center py-4">Loading…</p>}
+            {!loading && sortedQa.length === 0 && <p style={{ color: C.slate }} className="text-[12.5px] text-center py-6">No questions yet — be the first to ask.</p>}
+            {sortedQa.map((q) => (
+              <div key={q.id} style={{ borderColor: C.cloud }} className="bg-white border rounded-xl p-3 flex items-start gap-3">
+                <div className="min-w-0 flex-1"><p style={{ color: C.navy }} className="text-[13px] leading-snug">{q.question}</p><p style={{ color: C.slate }} className="text-[11px] mt-1">{q.attendee_name}</p></div>
+                <button onClick={() => upvote(q.id)} className="flex flex-col items-center flex-shrink-0 gap-0.5">
+                  <ThumbsUp size={14} color={q.upvotes.includes(user.email) ? C.blue : C.slate} fill={q.upvotes.includes(user.email) ? C.blue : "none"} />
+                  <span style={{ color: C.slate }} className="text-[10.5px] font-semibold">{q.upvotes.length}</span>
+                </button>
               </div>
-              {hasVoted && <p style={{ color: C.slate }} className="text-[11px] mt-2.5">{totalVotes} vote{totalVotes !== 1 ? "s" : ""} so far</p>}
-            </div>
-            <div>
-              <div className="flex items-center gap-2 mb-2.5 px-1"><Sparkles size={15} color={C.blue} /><p style={{ color: C.slate }} className="text-[10.5px] font-bold uppercase tracking-wide">Ask the speakers</p></div>
-              <div className="flex gap-2 mb-3">
-                <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Type your question…" style={{ borderColor: C.cloud }} className="flex-1 border rounded-xl px-3.5 py-2.5 text-[13px] outline-none bg-white" onKeyDown={(e) => e.key === "Enter" && submitQuestion()} />
-                <button onClick={submitQuestion} style={{ background: C.blue }} className="rounded-xl px-3.5 flex items-center justify-center flex-shrink-0"><Send size={16} color={C.white} /></button>
-              </div>
-              <div className="space-y-2">
-                {sortedQa.length === 0 && <p style={{ color: C.slate }} className="text-[12.5px] text-center py-6">No questions yet — be the first to ask.</p>}
-                {sortedQa.map((q) => (
-                  <div key={q.id} style={{ borderColor: C.cloud }} className="bg-white border rounded-xl p-3 flex items-start gap-3">
-                    <div className="min-w-0 flex-1"><p style={{ color: C.navy }} className="text-[13px] leading-snug">{q.question}</p><p style={{ color: C.slate }} className="text-[11px] mt-1">{q.attendee_name}</p></div>
-                    <button onClick={() => upvote(q.id)} className="flex flex-col items-center flex-shrink-0 gap-0.5">
-                      <ThumbsUp size={14} color={q.upvotes.includes(user.email) ? C.blue : C.slate} fill={q.upvotes.includes(user.email) ? C.blue : "none"} />
-                      <span style={{ color: C.slate }} className="text-[10.5px] font-semibold">{q.upvotes.length}</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </>
-        )}
+            ))}
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -1170,6 +1399,179 @@ function AgendaBuilderView({ user }) {
 }
 
 /* ---------------------------------------------------------------------- */
+/*  POLL BUILDER (organizers)                                               */
+/* ---------------------------------------------------------------------- */
+function PollForm({ poll, sessions, days, user, onClose }) {
+  const isNew = !poll;
+  const [form, setForm] = useState(poll ? {
+    sessionId: poll.sessionId, kind: poll.kind, question: poll.question,
+    options: (poll.options || []).map((o) => o.label), maxWords: poll.maxWords || 3, resultsMode: poll.resultsMode || "afterClose",
+  } : { sessionId: EVENT_SESSION_ID, kind: "choice", question: "", options: ["", ""], maxWords: 3, resultsMode: "afterClose" });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const sorted = [...sessions].filter((s) => s.track !== "Social").sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+
+  const save = async () => {
+    const opts = form.options.map((o) => o.trim()).filter(Boolean);
+    if (!form.question.trim()) return setError("Please enter the question.");
+    if (form.kind === "choice" && opts.length < 2) return setError("Add at least two answer options.");
+    setSaving(true); setError("");
+    try {
+      const data = { sessionId: form.sessionId, kind: form.kind, question: form.question.trim(), resultsMode: form.resultsMode };
+      if (form.kind === "choice") data.options = opts.map((label, i) => ({ id: `o${i + 1}`, label }));
+      if (form.kind === "wordcloud") data.maxWords = Number(form.maxWords) || 3;
+      if (poll) data.id = poll.id;
+      await api.savePoll(data, user.email);
+      onClose();
+    } catch { setError("Couldn't save — check your connection and try again."); setSaving(false); }
+  };
+
+  return (
+    <BuilderSheet title={isNew ? "New poll" : "Edit poll"} onClose={onClose}>
+      <Field label="Session">
+        <select value={form.sessionId} onChange={(e) => set("sessionId", e.target.value)} style={inputStyle} className={inputCls}>
+          <option value={EVENT_SESSION_ID}>Whole event</option>
+          {sorted.map((s) => <option key={s.id} value={s.id}>{dayInfo(days, s.day).label} · {s.start} — {s.title}</option>)}
+        </select>
+      </Field>
+      <Field label="Answer type">
+        <div className="grid grid-cols-2 gap-2">
+          {POLL_KINDS.map(([k, label]) => {
+            const I = POLL_KIND_ICON[k];
+            return (
+              <button key={k} onClick={() => set("kind", k)} style={{ borderColor: form.kind === k ? C.blue : C.cloud, background: form.kind === k ? C.blue + "12" : C.white, color: form.kind === k ? C.blue : C.navy }} className="border rounded-xl px-2.5 py-2.5 text-[12px] font-semibold flex items-center gap-2 text-left"><I size={15} />{label}</button>
+            );
+          })}
+        </div>
+      </Field>
+      <Field label="Question">
+        <textarea value={form.question} onChange={(e) => set("question", e.target.value)} rows={2} style={inputStyle} className={inputCls} placeholder={form.kind === "wordcloud" ? "e.g. One word that describes our 2026?" : form.kind === "choice" ? "e.g. Which topic should we dive into next?" : "e.g. How useful was this session?"} />
+      </Field>
+      {form.kind === "choice" && (
+        <Field label="Answer options">
+          <div className="space-y-2">
+            {form.options.map((o, i) => (
+              <div key={i} className="flex gap-2">
+                <input value={o} onChange={(e) => set("options", form.options.map((x, j) => (j === i ? e.target.value : x)))} placeholder={`Option ${i + 1}`} style={inputStyle} className={inputCls} />
+                {form.options.length > 2 && <button onClick={() => set("options", form.options.filter((_, j) => j !== i))} className="px-1"><X size={16} color={C.slate} /></button>}
+              </div>
+            ))}
+            {form.options.length < 8 && <button onClick={() => set("options", [...form.options, ""])} style={{ color: C.blue }} className="text-[12px] font-semibold flex items-center gap-1"><Plus size={13} /> Add option</button>}
+          </div>
+          {!isNew && <p style={{ color: C.slate }} className="text-[11px] mt-2">Tip: change options only before the poll opens — existing answers are matched by position.</p>}
+        </Field>
+      )}
+      {form.kind === "wordcloud" && (
+        <Field label="Words per person">
+          <select value={form.maxWords} onChange={(e) => set("maxWords", e.target.value)} style={inputStyle} className={inputCls}>{[1, 2, 3, 5].map((n) => <option key={n} value={n}>{n}</option>)}</select>
+        </Field>
+      )}
+      <Field label="Results for attendees">
+        <select value={form.resultsMode} onChange={(e) => set("resultsMode", e.target.value)} style={inputStyle} className={inputCls}>{RESULT_MODES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        <p style={{ color: C.slate }} className="text-[11px] mt-1.5">You always see live results here. This controls what attendees see.</p>
+      </Field>
+      {error && <p style={{ color: "#C0342C" }} className="text-[12.5px] mb-3">{error}</p>}
+      <button onClick={save} disabled={saving} style={{ background: C.blue }} className="w-full text-white rounded-xl py-3 font-semibold text-[14px] disabled:opacity-50 mb-2">{saving ? "Saving…" : isNew ? "Create poll (draft)" : "Save changes"}</button>
+    </BuilderSheet>
+  );
+}
+
+// One poll in the organizer list. While open (or when the organizer expands it)
+// it listens to all responses, shows live results, and — for live/after-close
+// polls — publishes a compact summary onto the poll so attendees stay cheap to serve.
+function OrganizerPollRow({ poll, sessions, days, onEdit }) {
+  const [responses, setResponses] = useState([]);
+  const [expanded, setExpanded] = useState(poll.status === "open");
+  const [busy, setBusy] = useState(false);
+  const lastPublished = useRef("");
+  const listening = poll.status === "open" || expanded;
+
+  useEffect(() => { if (poll.status === "open") setExpanded(true); }, [poll.status]);
+  useEffect(() => {
+    if (!listening) return;
+    return api.subscribePollResponses(poll.id, setResponses);
+  }, [poll.id, listening]);
+
+  const results = useMemo(() => aggregatePoll(poll, responses), [poll, responses]);
+
+  // publish live results (throttled) while open and mode is "live"
+  useEffect(() => {
+    if (poll.status !== "open" || poll.resultsMode !== "live") return;
+    const sig = JSON.stringify(results);
+    if (sig === lastPublished.current) return;
+    const t = setTimeout(() => { lastPublished.current = sig; api.publishPollResults(poll.id, results).catch(() => {}); }, 2500);
+    return () => clearTimeout(t);
+  }, [results, poll.status, poll.resultsMode, poll.id]);
+
+  const act = async (fn) => { setBusy(true); try { await fn(); } catch { alert("That didn't go through — check your connection."); } setBusy(false); };
+  const open = () => act(() => api.setPollStatus(poll.id, "open"));
+  const close = () => act(() => api.setPollStatus(poll.id, "closed", poll.resultsMode === "hidden" ? undefined : results));
+  const remove = () => { if (window.confirm("Delete this poll and all its responses?")) act(() => api.deletePoll(poll.id)); };
+  const Icon = POLL_KIND_ICON[poll.kind] || BarChart3;
+  const statusColor = poll.status === "open" ? C.green : poll.status === "closed" ? C.slate : C.amber;
+
+  return (
+    <div style={{ borderColor: poll.status === "open" ? C.green : C.cloud }} className="bg-white border rounded-2xl p-3.5">
+      <div className="flex items-center gap-2 mb-1.5">
+        <Icon size={14} color={C.blue} />
+        <span style={{ color: C.slate }} className="text-[10.5px] font-bold uppercase tracking-wide">{POLL_KINDS.find((k) => k[0] === poll.kind)?.[1]}</span>
+        <span style={{ background: statusColor + "18", color: statusColor }} className="ml-auto text-[10px] font-bold rounded-full px-2 py-0.5 uppercase">{poll.status}</span>
+      </div>
+      <p style={{ color: C.navy }} className="text-[13.5px] font-semibold">{poll.question}</p>
+      <div className="flex gap-2 mt-3">
+        {poll.status !== "open" && <button disabled={busy} onClick={open} style={{ background: C.green }} className="text-white rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-50">{poll.status === "closed" ? "Reopen" : "Open poll"}</button>}
+        {poll.status === "open" && <button disabled={busy} onClick={close} style={{ background: C.navy }} className="text-white rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-50">Close poll</button>}
+        <button onClick={() => setExpanded((v) => !v)} style={{ borderColor: C.cloud, color: C.blue }} className="border rounded-lg px-3 py-1.5 text-[12px] font-semibold">{expanded ? "Hide results" : "View results"}</button>
+        {poll.status !== "open" && <button onClick={onEdit} className="ml-auto p-1.5"><Edit3 size={15} color={C.slate} /></button>}
+        {poll.status !== "open" && <button onClick={remove} className="p-1.5"><Trash2 size={15} color="#C0342C" /></button>}
+      </div>
+      {expanded && <div style={{ borderColor: C.cloud }} className="border-t mt-3 pt-3"><PollResults poll={poll} results={results} /></div>}
+    </div>
+  );
+}
+
+function PollBuilderView({ user }) {
+  const { sessions, days } = useContent();
+  const [polls, setPolls] = useState(null);
+  const [editing, setEditing] = useState(undefined); // undefined closed, null new, object edit
+
+  useEffect(() => (user.isOrganizer ? api.subscribeAllPolls(setPolls) : undefined), [user.isOrganizer]);
+
+  if (!user.isOrganizer) {
+    return (
+      <div className="flex-1 flex flex-col min-h-0"><AppBar title="Poll Builder" />
+        <div className="flex-1 flex items-center justify-center px-6"><p style={{ color: C.slate }} className="text-[13px] text-center">Organizer access only.</p></div>
+      </div>
+    );
+  }
+
+  const groups = {};
+  (polls || []).forEach((p) => { (groups[p.sessionId] = groups[p.sessionId] || []).push(p); });
+  const order = Object.keys(groups).sort((a, b) => (a === EVENT_SESSION_ID ? -1 : b === EVENT_SESSION_ID ? 1 : sessionLabelFor(sessions, days, a).localeCompare(sessionLabelFor(sessions, days, b))));
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0 relative">
+      <AppBar title="Poll Builder" />
+      <div className="flex-1 overflow-y-auto px-4 py-4" style={{ background: C.bg }}>
+        <button onClick={() => setEditing(null)} style={{ background: C.blue }} className="w-full text-white rounded-xl py-3 font-semibold text-[14px] flex items-center justify-center gap-2 mb-4"><Plus size={16} /> New poll</button>
+        {polls === null && <p style={{ color: C.slate }} className="text-[13px] text-center py-6">Loading…</p>}
+        {polls && polls.length === 0 && <p style={{ color: C.slate }} className="text-[13px] text-center py-8">No polls yet. Create one, then tap “Open poll” when you're ready for attendees to answer.</p>}
+        {order.map((sid) => (
+          <div key={sid} className="mb-5">
+            <p style={{ color: C.slate }} className="text-[11px] font-bold uppercase tracking-wide mb-2 px-1">{sessionLabelFor(sessions, days, sid)}</p>
+            <div className="space-y-2.5">
+              {groups[sid].sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0)).map((p) => <OrganizerPollRow key={p.id} poll={p} sessions={sessions} days={days} onEdit={() => setEditing(p)} />)}
+            </div>
+          </div>
+        ))}
+      </div>
+      {editing !== undefined && <PollForm poll={editing} sessions={sessions} days={days} user={user} onClose={() => setEditing(undefined)} />}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------- */
 /*  SPEAKER BUILDER                                                         */
 /* ---------------------------------------------------------------------- */
 function SpeakerForm({ speaker, onClose, onSaved }) {
@@ -1534,6 +1936,7 @@ function MoreView({ setView, user, onLogout }) {
       { id: "agendaBuilder", label: "Agenda Builder", icon: Edit3 },
       { id: "speakerBuilder", label: "Speaker Builder", icon: Edit3 },
       { id: "venueBuilder", label: "Venue Builder", icon: Edit3 },
+      { id: "pollBuilder", label: "Poll Builder", icon: BarChart3 },
       { id: "allowlist", label: "Manage Allowlist", icon: Shield },
       { id: "organizers", label: "Manage Organizers", icon: Star },
       { id: "groups", label: "Manage Groups", icon: Tag },
@@ -1926,6 +2329,9 @@ export default function App() {
   const [networkTab, setNetworkTab] = useState("directory");
   const [selectedChat, setSelectedChat] = useState(null);
   const [toast, setToast] = useState(null);
+  const [openPolls, setOpenPolls] = useState([]);
+  const [liveSessionId, setLiveSessionId] = useState(null);
+  const seenPolls = useRef(null);
   const seenIncoming = useRef(null);
   const seenUnread = useRef(null);
 
@@ -2018,6 +2424,19 @@ export default function App() {
   const showToast = (t) => { setToast(t); setTimeout(() => setToast((cur) => (cur === t ? null : cur)), 6000); };
   const netLoaded = netReady.conn && netReady.inc && netReady.chats;
 
+  // Live polls: subscribe to open polls; toast when a new one opens.
+  useEffect(() => {
+    if (!user) return;
+    seenPolls.current = null;
+    return api.subscribeOpenPolls((rows) => {
+      setOpenPolls(rows);
+      if (seenPolls.current === null) { seenPolls.current = new Set(rows.map((p) => p.id)); return; }
+      const fresh = rows.filter((p) => !seenPolls.current.has(p.id));
+      rows.forEach((p) => seenPolls.current.add(p.id));
+      if (fresh.length) showToast({ text: `New live poll: ${fresh[0].question}`, action: () => goLivePoll(fresh[0].sessionId) });
+    });
+  }, [user?.email]);
+
   useEffect(() => {
     if (!user || !netLoaded) return;
     const cur = net.pendingIncoming;
@@ -2077,7 +2496,8 @@ export default function App() {
 
   const openSession = (s) => setSelectedSession(s);
   const openSpeaker = (sp) => setSelectedSpeaker(sp);
-  const goLiveFor = () => { setSelectedSession(null); setView("live"); };
+  const goLiveFor = (s) => { setSelectedSession(null); setLiveSessionId(s?.id || null); setView("live"); };
+  const goLivePoll = (sid) => { setLiveSessionId(sid || null); setView("live"); };
 
   if (checking) {
     return <div style={{ background: C.navy, paddingTop: "env(safe-area-inset-top)" }} className="w-full h-dvh flex items-center justify-center"><p style={{ color: C.white }} className="text-[13px]">Loading…</p></div>;
@@ -2095,10 +2515,10 @@ export default function App() {
         ) : (
           <ContentContext.Provider value={{ sessions, speakers, days, venueSpots, eventConfig, contentLoading }}>
           <NetContext.Provider value={netValue}>
-            {view === "home" && <HomeView user={user} announcements={announcements} setView={setView} openSession={openSession} itinerary={effectiveItinerary} goNetwork={goNetwork} />}
+            {view === "home" && <HomeView user={user} announcements={announcements} setView={setView} openSession={openSession} itinerary={effectiveItinerary} goNetwork={goNetwork} openPolls={openPolls} goLivePoll={goLivePoll} />}
             {view === "agenda" && <AgendaView itinerary={effectiveItinerary} toggleSave={toggleSave} openSession={openSession} lockedIds={assignedSessionIds} />}
             {view === "itinerary" && <ItineraryView itinerary={effectiveItinerary} toggleSave={toggleSave} openSession={openSession} lockedIds={assignedSessionIds} />}
-            {view === "live" && <LiveView user={user} />}
+            {view === "live" && <LiveView user={user} initialSessionId={liveSessionId} openPolls={openPolls} />}
             {view === "more" && <MoreView setView={setView} user={user} onLogout={handleLogout} />}
             {view === "speakers" && <SpeakersView onOpenSpeaker={openSpeaker} />}
             {view === "network" && <NetworkView user={user} tab={networkTab} setTab={setNetworkTab} />}
@@ -2111,6 +2531,7 @@ export default function App() {
             {view === "messages" && <MessageThread user={user} threadEmail={user.email} threadTitle="Message Organizers" />}
             {view === "inbox" && <OrganizerInboxView user={user} onOpenThread={(email, name) => setSelectedThread({ email, name })} />}
             {view === "agendaBuilder" && <AgendaBuilderView user={user} />}
+            {view === "pollBuilder" && <PollBuilderView user={user} />}
             {view === "speakerBuilder" && <SpeakerBuilderView user={user} />}
             {view === "venueBuilder" && <VenueBuilderView user={user} />}
             <BottomNav view={view} setView={setView} />

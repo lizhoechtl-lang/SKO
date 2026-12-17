@@ -425,3 +425,75 @@ export async function sendChatMessage(me, other, { senderName, otherName, text }
 export async function markChatRead(me, other) {
   await setDoc(doc(db, "chats", chatIdFor(me, other)), { readAt: { [emailKey(me)]: serverTimestamp() } }, { merge: true });
 }
+/* ---------------------------------------------------------------------- */
+/*  ADD THESE TO THE END OF src/api.js                                    */
+/*  Also add `deleteDoc` to the firebase/firestore import line at the top */
+/*  (the others — collection, doc, addDoc, setDoc, updateDoc, getDocs,    */
+/*  query, where, onSnapshot, serverTimestamp — are already there).       */
+/* ---------------------------------------------------------------------- */
+
+const pollFromDoc = (d) => {
+  const data = d.data();
+  return { id: d.id, ...data, createdAtMs: data.createdAt?.toMillis ? data.createdAt.toMillis() : 0 };
+};
+
+// Polls that are open right now (any session) — drives the Home card + toast.
+export function subscribeOpenPolls(onChange) {
+  const q = query(collection(db, "livePolls"), where("status", "==", "open"));
+  return onSnapshot(q, (snap) => onChange(snap.docs.map(pollFromDoc)));
+}
+
+// Every poll for one session (attendee Live screen).
+export function subscribePollsForSession(sessionId, onChange) {
+  const q = query(collection(db, "livePolls"), where("sessionId", "==", sessionId));
+  return onSnapshot(q, (snap) => onChange(snap.docs.map(pollFromDoc)));
+}
+
+// Every poll (organizer Poll Builder).
+export function subscribeAllPolls(onChange) {
+  return onSnapshot(collection(db, "livePolls"), (snap) => onChange(snap.docs.map(pollFromDoc)));
+}
+
+// Create (no id) or edit (id) a poll definition.
+export async function savePoll(poll, organizerEmail) {
+  const { id, ...rest } = poll;
+  if (id) { await updateDoc(doc(db, "livePolls", id), rest); return id; }
+  const ref = await addDoc(collection(db, "livePolls"), {
+    ...rest, status: "draft", createdBy: organizerEmail, createdAt: serverTimestamp(),
+  });
+  return ref.id;
+}
+
+// Open / close / reopen. `results` (optional) is the summary to publish.
+export async function setPollStatus(pollId, status, results) {
+  const patch = { status };
+  if (results !== undefined) patch.results = results;
+  await updateDoc(doc(db, "livePolls", pollId), patch);
+}
+
+// Organizer's device publishes the aggregated results onto the poll doc.
+export async function publishPollResults(pollId, results) {
+  await updateDoc(doc(db, "livePolls", pollId), { results });
+}
+
+// Deletes a poll and all its responses.
+export async function deletePoll(pollId) {
+  const snap = await getDocs(collection(db, "livePolls", pollId, "responses"));
+  await Promise.all(snap.docs.map((d) => deleteDoc(d.ref)));
+  await deleteDoc(doc(db, "livePolls", pollId));
+}
+
+// Organizer: raw responses, for aggregation.
+export function subscribePollResponses(pollId, onChange) {
+  return onSnapshot(collection(db, "livePolls", pollId, "responses"), (snap) => onChange(snap.docs.map((d) => d.data())));
+}
+
+// Attendee: my own response to a poll (null if I haven't answered).
+export function subscribeMyPollResponse(pollId, email, onChange) {
+  return onSnapshot(doc(db, "livePolls", pollId, "responses", email), (snap) => onChange(snap.exists() ? snap.data() : null));
+}
+
+// Attendee: one answer per person (doc id = email; rules block a second write).
+export async function submitPollResponse(pollId, email, payload) {
+  await setDoc(doc(db, "livePolls", pollId, "responses", email), { email, ...payload, createdAt: serverTimestamp() });
+}
