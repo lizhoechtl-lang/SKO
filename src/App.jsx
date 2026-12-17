@@ -1580,13 +1580,73 @@ function PollBuilderView({ user }) {
 /* ---------------------------------------------------------------------- */
 /*  SPEAKER BUILDER                                                         */
 /* ---------------------------------------------------------------------- */
+/* Drag-to-position + zoom cropper for head shots. Output: 400px square JPEG data URL. */
+function PhotoCropper({ src, onCancel, onDone }) {
+  const BOX = 280;
+  const [img, setImg] = useState(null);
+  const [zoom, setZoom] = useState(1);
+  const [ctr, setCtr] = useState(null); // crop centre in image pixels
+  const drag = useRef(null);
+
+  useEffect(() => {
+    const im = new Image();
+    im.onload = () => { setImg(im); setCtr({ x: im.width / 2, y: im.height / 3 + im.height / 6 }); };
+    im.src = src;
+  }, [src]);
+
+  if (!img || !ctr) return null;
+  const base = BOX / Math.min(img.width, img.height);
+  const scale = base * zoom;
+  const half = BOX / 2 / scale;
+  const clamp = (c, zm) => {
+    const h = BOX / 2 / (base * zm);
+    return { x: Math.min(Math.max(c.x, h), img.width - h), y: Math.min(Math.max(c.y, h), img.height - h) };
+  };
+  const c = clamp(ctr, zoom);
+
+  const down = (e) => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, c }; };
+  const move = (e) => {
+    if (!drag.current) return;
+    const d = drag.current;
+    setCtr(clamp({ x: d.c.x - (e.clientX - d.x) / scale, y: d.c.y - (e.clientY - d.y) / scale }, zoom));
+  };
+  const up = () => { drag.current = null; };
+  const changeZoom = (z) => { setZoom(z); setCtr(clamp(c, z)); };
+
+  const confirm = () => {
+    const cv = document.createElement("canvas");
+    cv.width = 400; cv.height = 400;
+    cv.getContext("2d").drawImage(img, c.x - half, c.y - half, half * 2, half * 2, 0, 0, 400, 400);
+    onDone(cv.toDataURL("image/jpeg", 0.85));
+  };
+
+  return (
+    <div className="absolute inset-0 z-[70] flex items-center justify-center" style={{ background: "rgba(10,29,55,0.92)" }}>
+      <div className="px-5 w-full flex flex-col items-center">
+        <p style={{ color: C.white }} className="font-bold text-[15px] mb-1">Position head shot</p>
+        <p style={{ color: "#B8C4D6" }} className="text-[12px] mb-4 text-center">Drag the photo to move it. Use the slider to zoom.</p>
+        <div onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={(e) => changeZoom(Math.min(4, Math.max(1, zoom - e.deltaY * 0.002)))}
+          style={{ width: BOX, height: BOX, touchAction: "none", cursor: "grab", background: "#000", position: "relative", overflow: "hidden", borderRadius: 12 }}>
+          <img src={src} alt="" draggable={false} style={{ position: "absolute", maxWidth: "none", width: img.width * scale, height: img.height * scale, left: BOX / 2 - c.x * scale, top: BOX / 2 - c.y * scale, userSelect: "none", pointerEvents: "none" }} />
+          <div style={{ position: "absolute", inset: 0, borderRadius: "50%", boxShadow: "0 0 0 999px rgba(0,0,0,0.55)", border: "2px solid rgba(255,255,255,0.9)", pointerEvents: "none" }} />
+        </div>
+        <input type="range" min="1" max="4" step="0.01" value={zoom} onChange={(e) => changeZoom(Number(e.target.value))} style={{ width: BOX }} className="mt-5" />
+        <div className="flex gap-3 mt-5" style={{ width: BOX }}>
+          <button onClick={onCancel} style={{ borderColor: "#5B6B85", color: C.white }} className="flex-1 border rounded-xl py-2.5 text-[13px] font-semibold">Cancel</button>
+          <button onClick={confirm} style={{ background: C.blue }} className="flex-1 text-white rounded-xl py-2.5 text-[13px] font-semibold">Use photo</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SpeakerForm({ speaker, onClose, onSaved }) {
   const isNew = !speaker;
   const [form, setForm] = useState(speaker ? {
     id: speaker.id, name: speaker.name, title: speaker.title, company: speaker.company, color: speaker.color, bio: speaker.bio || "", photo: speaker.photo || "",
   } : { id: "", name: "", title: "", company: "RIB", color: "#0064B1", bio: "", photo: "" });
   const fileRef = useRef(null);
-  const [photoBusy, setPhotoBusy] = useState(false);
+  const [cropSrc, setCropSrc] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -1603,23 +1663,14 @@ function SpeakerForm({ speaker, onClose, onSaved }) {
     } catch { setError("Couldn't save — try again."); }
     setSaving(false);
   };
-  // Crop to a centered square, shrink to 400px, store as a small JPEG in the speaker record.
+  // Reading the chosen file opens the cropper; the cropper returns the final 400px square.
   const pickPhoto = (file) => {
     if (!file) return;
-    setPhotoBusy(true); setError("");
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      const side = Math.min(img.width, img.height);
-      const out = Math.min(400, side);
-      const cv = document.createElement("canvas");
-      cv.width = out; cv.height = out;
-      cv.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 3, side, side, 0, 0, out, out);
-      set("photo", cv.toDataURL("image/jpeg", 0.82));
-      URL.revokeObjectURL(url); setPhotoBusy(false);
-    };
-    img.onerror = () => { setError("That file couldn't be read as an image."); setPhotoBusy(false); };
-    img.src = url;
+    setError("");
+    const reader = new FileReader();
+    reader.onload = () => setCropSrc(reader.result);
+    reader.onerror = () => setError("That file couldn't be read as an image.");
+    reader.readAsDataURL(file);
   };
   const remove = async () => {
     setSaving(true);
@@ -1627,6 +1678,7 @@ function SpeakerForm({ speaker, onClose, onSaved }) {
   };
 
   return (
+    <>
     <BuilderSheet title={isNew ? "Add Speaker" : "Edit Speaker"} onClose={onClose} onDelete={isNew ? null : remove} deleteLabel="Delete speaker">
       <Field label="Speaker ID (unique, e.g. jsmith)">
         <input value={form.id} onChange={(e) => set("id", e.target.value)} disabled={!isNew} style={inputStyle} className={inputCls + (!isNew ? " opacity-60" : "")} />
@@ -1639,11 +1691,11 @@ function SpeakerForm({ speaker, onClose, onSaved }) {
           <Avatar photo={form.photo} initials={(form.name || "?").trim().split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()} color={form.color} size={64} />
           <div className="flex flex-col gap-1.5">
             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { pickPhoto(e.target.files?.[0]); e.target.value = ""; }} />
-            <button type="button" onClick={() => fileRef.current && fileRef.current.click()} disabled={photoBusy} style={{ borderColor: C.cloud, color: C.blue }} className="border rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-50">{photoBusy ? "Processing…" : form.photo ? "Replace photo" : "Upload photo"}</button>
+            <button type="button" onClick={() => fileRef.current && fileRef.current.click()} style={{ borderColor: C.cloud, color: C.blue }} className="border rounded-lg px-3 py-1.5 text-[12px] font-semibold">{form.photo ? "Replace photo" : "Upload photo"}</button>
             {form.photo && <button type="button" onClick={() => set("photo", "")} style={{ color: "#C0342C" }} className="text-[12px] font-semibold text-left">Remove photo</button>}
           </div>
         </div>
-        <p style={{ color: C.slate }} className="text-[11px] mt-1.5">Any image works — it's cropped to a square automatically. Faces near the top of the photo crop best.</p>
+        <p style={{ color: C.slate }} className="text-[11px] mt-1.5">After choosing a photo you can drag and zoom it into position before it's saved.</p>
       </Field>
       <Field label="Avatar color (used when there's no photo)">
         <div className="flex items-center gap-2">
@@ -1657,6 +1709,8 @@ function SpeakerForm({ speaker, onClose, onSaved }) {
         {saving ? "Saving…" : "Save speaker"}
       </button>
     </BuilderSheet>
+    {cropSrc && <PhotoCropper src={cropSrc} onCancel={() => setCropSrc(null)} onDone={(url) => { set("photo", url); setCropSrc(null); }} />}
+    </>
   );
 }
 
