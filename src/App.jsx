@@ -1225,12 +1225,47 @@ function VenueBuilderView({ user }) {
 }
 
 
+/* ---------------------------------------------------------------------- */
+/*  RICH TEXT — **bold**, *italic*, [blue]colored[/blue] in announcements  */
+/* ---------------------------------------------------------------------- */
+const RICH_COLORS = { blue: "#0064B1", green: "#0A8F5B", amber: "#C2790C", red: "#C0342C", purple: "#7C3AED" };
+const RICH_RE = /\[(b|i|blue|green|amber|red|purple)\]([\s\S]+?)\[\/\1\]/;
+function parseRich(text, keyPrefix = "r") {
+  const out = [];
+  let rest = text, i = 0;
+  while (rest) {
+    const m = RICH_RE.exec(rest);
+    if (!m) { out.push(rest); break; }
+    if (m.index > 0) out.push(rest.slice(0, m.index));
+    const key = `${keyPrefix}${i++}`;
+    const inner = parseRich(m[2], key + "n");
+    if (m[1] === "b") out.push(<strong key={key} style={{ fontWeight: 700 }}>{inner}</strong>);
+    else if (m[1] === "i") out.push(<em key={key}>{inner}</em>);
+    else out.push(<span key={key} style={{ color: RICH_COLORS[m[1]], fontWeight: 600 }}>{inner}</span>);
+    rest = rest.slice(m.index + m[0].length);
+  }
+  return out;
+}
+function RichText({ text, style, className }) {
+  return <p style={{ whiteSpace: "pre-line", ...style }} className={className}>{parseRich(text || "")}</p>;
+}
+
 function AnnouncementsView({ user, announcements, refresh }) {
   const [text, setText] = useState("");
   const [title, setTitle] = useState("");
   const [posting, setPosting] = useState(false);
   const [confirmId, setConfirmId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const taRef = useRef(null);
+
+  // Wrap the selected text (or insert an empty pair) with formatting markers.
+  const wrap = (open, close) => {
+    const ta = taRef.current;
+    const a = ta ? ta.selectionStart : text.length;
+    const b = ta ? ta.selectionEnd : text.length;
+    setText(text.slice(0, a) + open + text.slice(a, b) + close + text.slice(b));
+    setTimeout(() => { if (ta) { ta.focus(); ta.setSelectionRange(a + open.length, b + open.length); } }, 0);
+  };
 
   const post = async () => {
     if (!title.trim() || !text.trim()) return;
@@ -1270,7 +1305,21 @@ function AnnouncementsView({ user, announcements, refresh }) {
           <div style={{ borderColor: C.blue }} className="bg-white border-2 rounded-2xl p-3.5 mb-1">
             <p style={{ color: C.blue }} className="text-[10.5px] font-bold uppercase tracking-wide mb-2">Post as organizer</p>
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" style={{ borderColor: C.cloud }} className="w-full border rounded-lg px-3 py-2 text-[13px] mb-2 outline-none" />
-            <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Message" rows={2} style={{ borderColor: C.cloud }} className="w-full border rounded-lg px-3 py-2 text-[13px] mb-2 outline-none resize-none" />
+            <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => wrap("[b]", "[/b]")} style={{ borderColor: C.cloud, color: C.navy }} className="border rounded-md w-8 h-8 text-[14px] font-extrabold">B</button>
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => wrap("[i]", "[/i]")} style={{ borderColor: C.cloud, color: C.navy }} className="border rounded-md w-8 h-8 text-[14px] italic font-semibold">I</button>
+              <span style={{ background: C.cloud }} className="w-px h-5 mx-0.5" />
+              {Object.entries(RICH_COLORS).map(([name, hex]) => (
+                <button key={name} type="button" title={name} onMouseDown={(e) => e.preventDefault()} onClick={() => wrap(`[${name}]`, `[/${name}]`)} style={{ borderColor: C.cloud }} className="border rounded-md w-8 h-8 flex items-center justify-center"><span style={{ background: hex }} className="w-4 h-4 rounded-full block" /></button>
+              ))}
+            </div>
+            <textarea ref={taRef} value={text} onChange={(e) => setText(e.target.value)} placeholder="Message — select text, then tap B, I or a color. Leave a blank line between paragraphs." rows={7} style={{ borderColor: C.cloud }} className="w-full border rounded-lg px-3 py-2 text-[13px] mb-2 outline-none resize-y" />
+            {text.trim() && (
+              <div style={{ borderColor: C.cloud, background: C.bg }} className="border rounded-lg px-3 py-2 mb-2">
+                <p style={{ color: C.slate }} className="text-[10px] font-bold uppercase tracking-wide mb-1">Preview</p>
+                <RichText text={text} style={{ color: C.slate }} className="text-[13px] leading-relaxed" />
+              </div>
+            )}
             <button onClick={post} disabled={posting} style={{ background: C.blue }} className="text-white text-[12.5px] font-semibold rounded-lg px-3.5 py-2">{posting ? "Posting…" : "Post announcement"}</button>
           </div>
         )}
@@ -1287,7 +1336,7 @@ function AnnouncementsView({ user, announcements, refresh }) {
               )}
             </div>
             <p style={{ color: C.navy }} className="font-bold text-[14px]">{a.title}</p>
-            <p style={{ color: C.slate, whiteSpace: "pre-line" }} className="text-[13px] mt-1 leading-relaxed">{a.body}</p>
+            <RichText text={a.body} style={{ color: C.slate }} className="text-[13px] mt-1 leading-relaxed" />
             {confirmId === a.id && (
               <div style={{ borderColor: C.cloud }} className="mt-3 pt-3 border-t flex items-center justify-between">
                 <span style={{ color: "#C0342C" }} className="text-[12px] font-medium">Delete this announcement?</span>
