@@ -322,3 +322,106 @@ export async function updateEventConfig(data) {
 export async function setAttendeeGroups(email, groups) {
   await updateDoc(doc(db, "attendees", email), { groups });
 }
+
+/* ---------------------------------------------------------------------- */
+/*  ADD THESE TO THE END OF src/api.js                                    */
+/*  Uses doc, setDoc, addDoc, collection, query, where, orderBy,          */
+/*  onSnapshot, arrayUnion, arrayRemove, serverTimestamp — all already    */
+/*  imported at the top of api.js from earlier work.                      */
+/*                                                                        */
+/*  Connections model (stored in the existing connections/{email} doc):   */
+/*    connectedEmails — people I have tapped Connect on                   */
+/*    declinedEmails  — people whose request I declined / removed         */
+/*  A MUTUAL connection = each person has the other in connectedEmails.   */
+/* ---------------------------------------------------------------------- */
+
+// Firestore map keys can't safely contain "." or "@", so emails are
+// flattened for use as keys inside a chat document.
+export const emailKey = (e) => String(e).replace(/[^a-zA-Z0-9]/g, "_");
+
+// One chat per pair of people; sorting makes the ID identical for both.
+export const chatIdFor = (a, b) => [a, b].sort().join("__");
+
+/* ---------------- Connections ---------------- */
+
+export function subscribeMyConnections(email, onChange) {
+  return onSnapshot(doc(db, "connections", email), (snap) => {
+    const d = snap.exists() ? snap.data() : {};
+    onChange({ connectedEmails: d.connectedEmails || [], declinedEmails: d.declinedEmails || [] });
+  });
+}
+
+// Everyone who has tapped Connect on ME (returns their emails).
+export function subscribeIncomingRequests(email, onChange) {
+  const q = query(collection(db, "connections"), where("connectedEmails", "array-contains", email));
+  return onSnapshot(q, (snap) => onChange(snap.docs.map((d) => d.id)));
+}
+
+// Connect with someone (also used to ACCEPT their request).
+export async function connectWith(me, other) {
+  await setDoc(doc(db, "connections", me), { connectedEmails: arrayUnion(other), declinedEmails: arrayRemove(other) }, { merge: true });
+}
+
+// Cancel a request I sent that hasn't been answered.
+export async function withdrawConnection(me, other) {
+  await setDoc(doc(db, "connections", me), { connectedEmails: arrayRemove(other) }, { merge: true });
+}
+
+// Decline an incoming request (hides it from my Requests list).
+export async function declineConnection(me, other) {
+  await setDoc(doc(db, "connections", me), { declinedEmails: arrayUnion(other) }, { merge: true });
+}
+
+// Remove an existing mutual connection.
+export async function disconnectFrom(me, other) {
+  await setDoc(doc(db, "connections", me), { connectedEmails: arrayRemove(other), declinedEmails: arrayUnion(other) }, { merge: true });
+}
+
+/* ---------------- Attendee-to-attendee chats ---------------- */
+
+// All chats I'm part of, newest first (sorted here to avoid needing an index).
+export function subscribeMyChats(email, onChange) {
+  const q = query(collection(db, "chats"), where("participants", "array-contains", email));
+  return onSnapshot(q, (snap) => {
+    const rows = snap.docs.map((d) => {
+      const x = d.data();
+      const readAtMap = {};
+      Object.entries(x.readAt || {}).forEach(([k, v]) => { readAtMap[k] = v && v.toMillis ? v.toMillis() : Date.now(); });
+      return {
+        id: d.id,
+        ...x,
+        lastMessageAt: x.lastMessageAt && x.lastMessageAt.toMillis ? x.lastMessageAt.toMillis() : Date.now(),
+        readAtMap,
+      };
+    });
+    rows.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
+    onChange(rows);
+  });
+}
+
+export function subscribeChatMessages(chatId, onChange) {
+  const q = query(collection(db, "chats", chatId, "messages"), orderBy("createdAt", "asc"));
+  return onSnapshot(q, (snap) => onChange(snap.docs.map((d) => ({ id: d.id, ...d.data() }))));
+}
+
+export async function sendChatMessage(me, other, { senderName, otherName, text }) {
+  const chatId = chatIdFor(me, other);
+  // The chat document is written first — the security rules check it
+  // (participants + mutual connection) before allowing the message.
+  await setDoc(doc(db, "chats", chatId), {
+    participants: [me, other].sort(),
+    names: { [emailKey(me)]: senderName || me, [emailKey(other)]: otherName || other },
+    lastMessage: text,
+    lastMessageAt: serverTimestamp(),
+    lastSenderEmail: me,
+    readAt: { [emailKey(me)]: serverTimestamp() },
+  }, { merge: true });
+  await addDoc(collection(db, "chats", chatId, "messages"), {
+    senderEmail: me, senderName: senderName || me, text, createdAt: serverTimestamp(),
+  });
+}
+
+// Records that I've read this chat up to now (clears the unread badge).
+export async function markChatRead(me, other) {
+  await setDoc(doc(db, "chats", chatIdFor(me, other)), { readAt: { [emailKey(me)]: serverTimestamp() } }, { merge: true });
+}

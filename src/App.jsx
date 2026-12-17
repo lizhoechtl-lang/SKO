@@ -41,6 +41,22 @@ function useContent() {
   return useContext(ContentContext);
 }
 
+// Networking state (connection requests, mutual connections, attendee chats),
+// loaded live at the root so badges and notifications work on every screen.
+const NetContext = createContext({
+  outgoing: [], mutual: [], pendingIncoming: [], pendingOutgoing: [], chats: [], unreadChats: [],
+  badgeCount: 0, connect: () => {}, withdraw: () => {}, decline: () => {}, disconnect: () => {}, openChat: () => {},
+});
+function useNet() {
+  return useContext(NetContext);
+}
+
+// Small round number badge used on nav items and menu rows.
+function CountBadge({ n, style }) {
+  if (!n) return null;
+  return <span style={{ background: "#C0342C", color: "#fff", minWidth: 16, height: 16, fontSize: 10, fontWeight: 700, ...style }} className="rounded-full px-1 flex items-center justify-center leading-none">{n > 9 ? "9+" : n}</span>;
+}
+
 function findSpeaker(speakers, id) {
   return speakers.find((s) => s.id === id) || { id, name: "Unknown speaker", title: "", company: "", initials: "?", color: C.slate, bio: "" };
 }
@@ -217,6 +233,7 @@ function AppBar({ title, onBack, right }) {
   );
 }
 function BottomNav({ view, setView }) {
+  const { badgeCount } = useNet();
   const items = [
     { id: "home", icon: Home, label: "Home" }, { id: "agenda", icon: CalendarDays, label: "Agenda" },
     { id: "itinerary", icon: Heart, label: "My Agenda" }, { id: "live", icon: Radio, label: "Live" },
@@ -225,11 +242,14 @@ function BottomNav({ view, setView }) {
   return (
     <div style={{ borderColor: C.cloud, paddingBottom: "env(safe-area-inset-bottom)" }} className="flex-shrink-0 border-t bg-white flex items-stretch">
       {items.map((it) => {
-        const active = view === it.id || (it.id === "more" && ["speakers","network","venue","announcements","profile","allowlist","organizers","groups","messages","inbox","agendaBuilder","speakerBuilder","venueBuilder"].includes(view));
+        const active = view === it.id || (it.id === "more" && ["speakers","network","venue","announcements","profile","allowlist","organizers","groups","messages","inbox","chats","agendaBuilder","speakerBuilder","venueBuilder"].includes(view));
         const Icon = it.icon;
         return (
           <button key={it.id} onClick={() => setView(it.id)} className="flex-1 flex flex-col items-center justify-center gap-1 py-2.5">
-            <Icon size={20} color={active ? C.blue : C.slate} strokeWidth={active ? 2.4 : 2} />
+            <span className="relative">
+              <Icon size={20} color={active ? C.blue : C.slate} strokeWidth={active ? 2.4 : 2} />
+              {it.id === "more" && badgeCount > 0 && <CountBadge n={badgeCount} style={{ position: "absolute", top: -6, right: -10 }} />}
+            </span>
             <span style={{ color: active ? C.blue : C.slate, fontWeight: active ? 700 : 500 }} className="text-[10px]">{it.label}</span>
           </button>
         );
@@ -246,8 +266,9 @@ function daysUntil(dateStr) {
   const target = new Date(dateStr + "T00:00:00");
   return Math.ceil((target - now) / (1000 * 60 * 60 * 24));
 }
-function HomeView({ user, announcements, setView, openSession, itinerary }) {
+function HomeView({ user, announcements, setView, openSession, itinerary, goNetwork }) {
   const { sessions, days } = useContent();
+  const { pendingIncoming, unreadChats } = useNet();
   const d = daysUntil(days[0]?.date || "2027-01-25");
   const nextSession = sessions.filter((s) => s.track !== "Social").sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))[0];
   const latest = announcements[0];
@@ -281,6 +302,20 @@ function HomeView({ user, announcements, setView, openSession, itinerary }) {
             <div style={{ background: C.blue + "15" }} className="rounded-full p-2 flex-shrink-0"><Bell size={15} color={C.blue} /></div>
             <div className="min-w-0"><p style={{ color: C.slate }} className="text-[10px] font-bold uppercase tracking-wide">Latest announcement</p><p style={{ color: C.navy }} className="text-[13px] font-semibold truncate">{latest.title}</p></div>
             <ChevronRight size={16} color={C.slate} className="ml-auto flex-shrink-0 mt-1" />
+          </button>
+        )}
+        {pendingIncoming.length > 0 && (
+          <button onClick={() => goNetwork("requests")} style={{ borderColor: C.blue }} className="w-full bg-white border-2 rounded-2xl px-4 py-3.5 text-left flex items-center gap-3 shadow-sm mt-3">
+            <div style={{ background: C.blue + "15" }} className="rounded-full p-2 flex-shrink-0"><Users size={15} color={C.blue} /></div>
+            <div className="min-w-0"><p style={{ color: C.navy }} className="text-[13px] font-semibold">{pendingIncoming.length === 1 ? "1 person wants to connect" : `${pendingIncoming.length} people want to connect`}</p><p style={{ color: C.slate }} className="text-[11.5px]">Tap to accept or decline</p></div>
+            <ChevronRight size={16} color={C.slate} className="ml-auto flex-shrink-0" />
+          </button>
+        )}
+        {unreadChats.length > 0 && (
+          <button onClick={() => setView("chats")} style={{ borderColor: C.blue }} className="w-full bg-white border-2 rounded-2xl px-4 py-3.5 text-left flex items-center gap-3 shadow-sm mt-3">
+            <div style={{ background: C.blue + "15" }} className="rounded-full p-2 flex-shrink-0"><MessageCircle size={15} color={C.blue} /></div>
+            <div className="min-w-0"><p style={{ color: C.navy }} className="text-[13px] font-semibold">{unreadChats.length === 1 ? "1 unread conversation" : `${unreadChats.length} unread conversations`}</p><p style={{ color: C.slate }} className="text-[11.5px]">Tap to read your messages</p></div>
+            <ChevronRight size={16} color={C.slate} className="ml-auto flex-shrink-0" />
           </button>
         )}
       </div>
@@ -612,50 +647,179 @@ function SpeakersView({ onOpenSpeaker }) {
 /* ---------------------------------------------------------------------- */
 /*  NETWORK                                                                 */
 /* ---------------------------------------------------------------------- */
-function NetworkView({ user }) {
+function PersonRow({ p, right, sub, children }) {
+  const initials = (p.name || "?").split(" ").map((x) => x[0]).slice(0, 2).join("").toUpperCase();
+  return (
+    <div style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl p-3.5">
+      <div className="flex items-center gap-3">
+        <Avatar initials={initials} color={C.slate} size={44} />
+        <div className="min-w-0 flex-1">
+          <p style={{ color: C.navy }} className="font-semibold text-[13.5px]">{p.name}</p>
+          <p style={{ color: C.slate }} className="text-[11.5px] truncate flex items-center gap-1"><Briefcase size={10} />{p.title || "Delegate"} · {p.company || "—"}</p>
+          {sub}
+        </div>
+        {right}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function NetworkView({ user, tab, setTab }) {
+  const { mutual, pendingIncoming, pendingOutgoing, outgoing, connect, withdraw, decline, disconnect, openChat } = useNet();
   const [attendees, setAttendees] = useState([]);
-  const [connections, setConnections] = useState([]);
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
+  const [confirmEmail, setConfirmEmail] = useState(null);
 
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const [people, conns] = await Promise.all([api.getAllAttendees(), api.getConnections(user.email)]);
-      setAttendees(people);
-      setConnections(conns);
+      try { setAttendees(await api.getAllAttendees()); } catch {}
       setLoading(false);
     })();
-  }, [user.email]);
+  }, []);
 
-  const toggleConnect = async (email) => {
-    const isConnected = connections.includes(email);
-    setConnections(isConnected ? connections.filter((e) => e !== email) : [...connections, email]);
-    await api.toggleConnection(user.email, email, isConnected);
+  const byEmail = {};
+  attendees.forEach((a) => { byEmail[a.email] = a; });
+  const person = (email) => byEmail[email] || { email, name: email, company: "" };
+
+  const list = attendees.filter((a) => a.email !== user.email && (a.name + (a.company || "") + (a.title || "")).toLowerCase().includes(q.toLowerCase()));
+
+  const tabs = [
+    { id: "directory", label: "Directory" },
+    { id: "requests", label: "Requests", badge: pendingIncoming.length },
+    { id: "connections", label: "Connections", count: mutual.length },
+  ];
+
+  const statusButton = (email) => {
+    if (mutual.includes(email)) {
+      return <span style={{ background: C.bg, color: C.blue, borderColor: C.blue }} className="border rounded-lg px-3 py-1.5 text-[11.5px] font-semibold flex-shrink-0 flex items-center gap-1"><Check size={12} /> Connected</span>;
+    }
+    if (pendingOutgoing.includes(email)) {
+      return <button onClick={() => withdraw(email)} style={{ background: C.bg, color: C.slate, borderColor: C.cloud }} className="border rounded-lg px-3 py-1.5 text-[11.5px] font-semibold flex-shrink-0">Requested</button>;
+    }
+    if (pendingIncoming.includes(email)) {
+      return <button onClick={() => connect(email)} style={{ background: C.green, color: C.white, borderColor: C.green }} className="border rounded-lg px-3 py-1.5 text-[11.5px] font-semibold flex-shrink-0 flex items-center gap-1"><Check size={12} /> Accept</button>;
+    }
+    return <button onClick={() => connect(email)} style={{ background: C.blue, color: C.white, borderColor: C.blue }} className="border rounded-lg px-3 py-1.5 text-[11.5px] font-semibold flex-shrink-0 flex items-center gap-1"><Plus size={12} /> Connect</button>;
   };
-
-  const list = attendees.filter((a) => a.email !== user.email && (a.name + (a.company||"") + (a.title||"")).toLowerCase().includes(q.toLowerCase()));
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
       <AppBar title="Network" />
-      <div style={{ borderColor: C.cloud }} className="px-4 py-3 border-b flex-shrink-0 flex items-center gap-2">
-        <Search size={15} color={C.slate} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search delegates or companies…" className="flex-1 text-[13px] outline-none" />
+      <div style={{ borderColor: C.cloud }} className="px-4 py-2.5 border-b flex-shrink-0 flex items-center gap-2 bg-white">
+        {tabs.map((t) => (
+          <button key={t.id} onClick={() => setTab(t.id)} style={{ background: tab === t.id ? C.navy : C.white, color: tab === t.id ? C.white : C.slate, borderColor: C.cloud }} className="border rounded-full px-3 py-1.5 text-[12px] font-semibold flex items-center gap-1.5">
+            {t.label}{t.count ? <span className="opacity-70">{t.count}</span> : null}<CountBadge n={t.badge} />
+          </button>
+        ))}
       </div>
+
+      {tab === "directory" && (
+        <div style={{ borderColor: C.cloud }} className="px-4 py-3 border-b flex-shrink-0 flex items-center gap-2">
+          <Search size={15} color={C.slate} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search delegates or companies…" className="flex-1 text-[13px] outline-none" />
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2.5" style={{ background: C.bg }}>
         {loading && <p style={{ color: C.slate }} className="text-[13px] text-center pt-8">Loading directory…</p>}
-        {!loading && list.length === 0 && <p style={{ color: C.slate }} className="text-[13px] text-center pt-8">No delegates match your search.</p>}
-        {list.map((a) => {
-          const connected = connections.includes(a.email);
-          const initials = a.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
+
+        {!loading && tab === "directory" && (
+          <>
+            {list.length === 0 && <p style={{ color: C.slate }} className="text-[13px] text-center pt-8">No delegates match your search.</p>}
+            {list.map((a) => <PersonRow key={a.email} p={a} right={statusButton(a.email)} />)}
+          </>
+        )}
+
+        {!loading && tab === "requests" && (
+          <>
+            {pendingIncoming.length === 0 && <p style={{ color: C.slate }} className="text-[13px] text-center pt-8 px-6">No connection requests right now. When someone taps Connect on your profile, it shows up here.</p>}
+            {pendingIncoming.map((email) => (
+              <PersonRow key={email} p={person(email)} sub={<p style={{ color: C.blue }} className="text-[11px] font-semibold mt-0.5">wants to connect with you</p>}>
+                <div className="flex gap-2 mt-3">
+                  <button onClick={() => connect(email)} style={{ background: C.green }} className="flex-1 text-white rounded-lg py-2 text-[12px] font-semibold flex items-center justify-center gap-1"><Check size={13} /> Accept</button>
+                  <button onClick={() => decline(email)} style={{ borderColor: C.cloud, color: C.slate }} className="flex-1 border rounded-lg py-2 text-[12px] font-semibold">Decline</button>
+                </div>
+              </PersonRow>
+            ))}
+          </>
+        )}
+
+        {!loading && tab === "connections" && (
+          <>
+            {mutual.length === 0 && pendingOutgoing.length === 0 && (
+              <p style={{ color: C.slate }} className="text-[13px] text-center pt-8 px-6">No connections yet. Find people in the Directory and tap Connect. Once they connect back, you can see their email and message them here.</p>
+            )}
+            {mutual.length > 0 && <Eyebrow color={C.slate}>Connected</Eyebrow>}
+            {mutual.map((email) => {
+              const p = person(email);
+              return (
+                <PersonRow key={email} p={p} sub={<a href={`mailto:${p.email}`} style={{ color: C.blue }} className="text-[11.5px] font-medium flex items-center gap-1 mt-0.5 truncate"><Mail size={10} />{p.email}</a>}>
+                  {confirmEmail === email ? (
+                    <div style={{ borderColor: C.cloud }} className="mt-3 pt-3 border-t flex items-center justify-between">
+                      <span style={{ color: "#C0342C" }} className="text-[12px] font-medium">Remove this connection?</span>
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => setConfirmEmail(null)} style={{ color: C.slate }} className="text-[12px] font-semibold px-2 py-1">Cancel</button>
+                        <button onClick={() => { disconnect(email); setConfirmEmail(null); }} style={{ background: "#C0342C" }} className="text-white text-[12px] font-semibold rounded-lg px-3 py-1.5">Remove</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex gap-2 mt-3">
+                      <button onClick={() => openChat(email, p.name)} style={{ background: C.blue }} className="flex-1 text-white rounded-lg py-2 text-[12px] font-semibold flex items-center justify-center gap-1.5"><MessageCircle size={13} /> Message</button>
+                      <button onClick={() => setConfirmEmail(email)} style={{ borderColor: C.cloud, color: C.slate }} className="border rounded-lg px-3 py-2 text-[12px] font-semibold">Remove</button>
+                    </div>
+                  )}
+                </PersonRow>
+              );
+            })}
+            {pendingOutgoing.length > 0 && <div className="pt-2"><Eyebrow color={C.slate}>Waiting for a reply</Eyebrow></div>}
+            {pendingOutgoing.map((email) => (
+              <PersonRow key={email} p={person(email)} right={<button onClick={() => withdraw(email)} style={{ borderColor: C.cloud, color: C.slate }} className="border rounded-lg px-3 py-1.5 text-[11.5px] font-semibold flex-shrink-0">Cancel</button>} />
+            ))}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------- */
+/*  CHATS — list of attendee-to-attendee conversations                    */
+/* ---------------------------------------------------------------------- */
+function ChatsView({ user }) {
+  const { chats, unreadChats, openChat } = useNet();
+  const unreadIds = new Set(unreadChats.map((c) => c.id));
+  const timeAgo = (ts) => {
+    const mins = Math.round((Date.now() - ts) / 60000);
+    if (mins < 1) return "just now";
+    if (mins < 60) return `${mins}m ago`;
+    const hrs = Math.round(mins / 60);
+    if (hrs < 24) return `${hrs}h ago`;
+    return `${Math.round(hrs / 24)}d ago`;
+  };
+  return (
+    <div className="flex-1 flex flex-col min-h-0">
+      <AppBar title="Messages" />
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2" style={{ background: C.bg }}>
+        {chats.length === 0 && <p style={{ color: C.slate }} className="text-[13px] text-center pt-8 px-6">No conversations yet. Connect with someone in Network, and once they connect back you can message them.</p>}
+        {chats.map((c) => {
+          const other = (c.participants || []).find((p) => p !== user.email) || "";
+          const name = c.names?.[api.emailKey(other)] || other;
+          const initials = name.split(" ").map((x) => x[0]).slice(0, 2).join("").toUpperCase();
+          const unread = unreadIds.has(c.id);
           return (
-            <div key={a.email} style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl p-3.5 flex items-center gap-3">
-              <Avatar initials={initials} color={C.slate} size={44} />
-              <div className="min-w-0 flex-1"><p style={{ color: C.navy }} className="font-semibold text-[13.5px]">{a.name}</p><p style={{ color: C.slate }} className="text-[11.5px] truncate flex items-center gap-1"><Briefcase size={10} />{a.title || "Delegate"} · {a.company || "—"}</p></div>
-              <button onClick={() => toggleConnect(a.email)} style={{ background: connected ? C.bg : C.blue, color: connected ? C.blue : C.white, borderColor: C.blue }} className="border rounded-lg px-3 py-1.5 text-[11.5px] font-semibold flex-shrink-0 flex items-center gap-1">
-                {connected ? <><Check size={12} /> Connected</> : <><Plus size={12} /> Connect</>}
-              </button>
-            </div>
+            <button key={c.id} onClick={() => openChat(other, name)} style={{ borderColor: unread ? C.blue : C.cloud }} className="w-full bg-white border rounded-2xl p-3.5 flex items-center gap-3 text-left">
+              <Avatar initials={initials} color={C.slate} size={40} />
+              <div className="min-w-0 flex-1">
+                <p style={{ color: C.navy }} className={`text-[13.5px] truncate ${unread ? "font-bold" : "font-semibold"}`}>{name}</p>
+                <p style={{ color: unread ? C.navy : C.slate }} className="text-[12px] truncate">{c.lastSenderEmail === user.email ? "You: " : ""}{c.lastMessage}</p>
+              </div>
+              <div className="flex flex-col items-end gap-1 flex-shrink-0">
+                <span style={{ color: C.slate }} className="text-[10.5px]">{timeAgo(c.lastMessageAt)}</span>
+                {unread && <span style={{ background: C.blue }} className="w-2.5 h-2.5 rounded-full" />}
+              </div>
+            </button>
           );
         })}
       </div>
@@ -1359,8 +1523,11 @@ function AnnouncementsView({ user, announcements, refresh }) {
 /*  MORE / PROFILE                                                          */
 /* ---------------------------------------------------------------------- */
 function MoreView({ setView, user, onLogout }) {
+  const { pendingIncoming, unreadChats } = useNet();
+  const badges = { network: pendingIncoming.length, chats: unreadChats.length };
   const items = [
     { id: "speakers", label: "Speakers", icon: Mic2 }, { id: "network", label: "Network", icon: Users },
+    { id: "chats", label: "Messages", icon: MessageCircle },
     { id: "venue", label: "Venue & Map", icon: MapPin }, { id: "announcements", label: "Announcements", icon: Bell },
     { id: "messages", label: "Message Organizers", icon: MessageCircle },
     ...(user.isOrganizer ? [
@@ -1384,7 +1551,7 @@ function MoreView({ setView, user, onLogout }) {
         <div className="space-y-2">
           {items.map((it) => {
             const Icon = it.icon;
-            return <button key={it.id} onClick={() => setView(it.id)} style={{ borderColor: C.cloud }} className="w-full bg-white border rounded-2xl p-3.5 flex items-center gap-3 text-left"><Icon size={17} color={C.blue} /><span style={{ color: C.navy }} className="font-semibold text-[13.5px]">{it.label}</span><ChevronRight size={16} color={C.slate} className="ml-auto" /></button>;
+            return <button key={it.id} onClick={() => setView(it.id)} style={{ borderColor: C.cloud }} className="w-full bg-white border rounded-2xl p-3.5 flex items-center gap-3 text-left"><Icon size={17} color={C.blue} /><span style={{ color: C.navy }} className="font-semibold text-[13.5px]">{it.label}</span><CountBadge n={badges[it.id]} style={{ marginLeft: "auto" }} /><ChevronRight size={16} color={C.slate} className={badges[it.id] ? "" : "ml-auto"} /></button>;
           })}
         </div>
 
@@ -1404,7 +1571,7 @@ function MoreView({ setView, user, onLogout }) {
 /* ---------------------------------------------------------------------- */
 /*  DIRECT MESSAGES — attendee <-> organizers                             */
 /* ---------------------------------------------------------------------- */
-function MessageThread({ user, threadEmail, threadTitle, onBack, overlay }) {
+function MessageThread({ user, threadEmail, threadTitle, onBack, overlay, subscribeFn, sendFn, onRead }) {
   const [messages, setMessages] = useState([]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -1413,9 +1580,15 @@ function MessageThread({ user, threadEmail, threadTitle, onBack, overlay }) {
 
   useEffect(() => {
     setLoading(true);
-    const unsub = api.subscribeMessages(threadEmail, (msgs) => { setMessages(msgs); setLoading(false); });
+    const subscribe = subscribeFn || api.subscribeMessages;
+    const unsub = subscribe(threadEmail, (msgs) => { setMessages(msgs); setLoading(false); });
     return unsub;
   }, [threadEmail]);
+
+  // Attendee chats: mark as read while the thread is open.
+  useEffect(() => {
+    if (onRead && messages.length) onRead();
+  }, [messages.length]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -1425,7 +1598,8 @@ function MessageThread({ user, threadEmail, threadTitle, onBack, overlay }) {
     if (!text.trim()) return;
     setSending(true);
     try {
-      await api.sendMessage(threadEmail, { senderEmail: user.email, senderName: user.name, text: text.trim() });
+      const doSend = sendFn || api.sendMessage;
+      await doSend(threadEmail, { senderEmail: user.email, senderName: user.name, text: text.trim() });
       setText("");
     } catch {}
     setSending(false);
@@ -1744,6 +1918,17 @@ export default function App() {
   const [selectedSpeaker, setSelectedSpeaker] = useState(null);
   const [selectedThread, setSelectedThread] = useState(null);
 
+  // Networking — live connection state, incoming requests and attendee chats.
+  const [connDoc, setConnDoc] = useState({ connectedEmails: [], declinedEmails: [] });
+  const [incomingEmails, setIncomingEmails] = useState([]);
+  const [chats, setChats] = useState([]);
+  const [netReady, setNetReady] = useState({ conn: false, inc: false, chats: false });
+  const [networkTab, setNetworkTab] = useState("directory");
+  const [selectedChat, setSelectedChat] = useState(null);
+  const [toast, setToast] = useState(null);
+  const seenIncoming = useRef(null);
+  const seenUnread = useRef(null);
+
   // Content — sessions, speakers, days, venue spots, and event config all
   // live in Firestore and update in real time, so Builder edits show up
   // immediately for everyone with the app open.
@@ -1801,7 +1986,75 @@ export default function App() {
     return () => { unsubSessions(); unsubSpeakers(); unsubDays(); unsubVenueSpots(); unsubEventConfig(); };
   }, [user]);
 
-  const handleLogout = async () => { await signOut(); setUser(null); setAuthUser(null); setView("home"); };
+  useEffect(() => {
+    if (!user) return;
+    setNetReady({ conn: false, inc: false, chats: false });
+    seenIncoming.current = null;
+    seenUnread.current = null;
+    const u1 = api.subscribeMyConnections(user.email, (d) => { setConnDoc(d); setNetReady((r) => ({ ...r, conn: true })); });
+    const u2 = api.subscribeIncomingRequests(user.email, (emails) => { setIncomingEmails(emails); setNetReady((r) => ({ ...r, inc: true })); });
+    const u3 = api.subscribeMyChats(user.email, (rows) => { setChats(rows); setNetReady((r) => ({ ...r, chats: true })); });
+    return () => { u1(); u2(); u3(); };
+  }, [user?.email]);
+
+  const net = useMemo(() => {
+    const me = user?.email;
+    const outgoing = connDoc.connectedEmails || [];
+    const declined = connDoc.declinedEmails || [];
+    const incomingSet = new Set(incomingEmails);
+    const mutual = outgoing.filter((e) => incomingSet.has(e));
+    const pendingOutgoing = outgoing.filter((e) => !incomingSet.has(e));
+    const pendingIncoming = incomingEmails.filter((e) => e !== me && !outgoing.includes(e) && !declined.includes(e));
+    const myKey = me ? api.emailKey(me) : "";
+    const unreadChats = chats.filter((c) => c.lastSenderEmail && c.lastSenderEmail !== me && c.lastMessageAt > (c.readAtMap?.[myKey] ?? 0));
+    return { outgoing, mutual, pendingOutgoing, pendingIncoming, chats, unreadChats };
+  }, [connDoc, incomingEmails, chats, user?.email]);
+
+  const goNetwork = (tab) => { setNetworkTab(tab || "directory"); setView("network"); };
+  const openChat = (email, name) => setSelectedChat({ email, name });
+
+  // In-app notifications: a toast when a new connection request or message
+  // arrives while the app is open (no phone push — see notes).
+  const showToast = (t) => { setToast(t); setTimeout(() => setToast((cur) => (cur === t ? null : cur)), 6000); };
+  const netLoaded = netReady.conn && netReady.inc && netReady.chats;
+
+  useEffect(() => {
+    if (!user || !netLoaded) return;
+    const cur = net.pendingIncoming;
+    if (seenIncoming.current === null) { seenIncoming.current = new Set(cur); return; }
+    const fresh = cur.filter((e) => !seenIncoming.current.has(e));
+    cur.forEach((e) => seenIncoming.current.add(e));
+    if (fresh.length) {
+      api.getAttendee(fresh[0]).then((p) => showToast({ text: `${p?.name || "Someone"} wants to connect with you`, action: () => goNetwork("requests") })).catch(() => {});
+    }
+  }, [net.pendingIncoming, netLoaded]);
+
+  useEffect(() => {
+    if (!user || !netLoaded) return;
+    const keyOf = (c) => `${c.id}:${c.lastMessageAt}`;
+    if (seenUnread.current === null) { seenUnread.current = new Set(net.unreadChats.map(keyOf)); return; }
+    const fresh = net.unreadChats.filter((c) => !seenUnread.current.has(keyOf(c)));
+    net.unreadChats.forEach((c) => seenUnread.current.add(keyOf(c)));
+    const openId = selectedChat ? api.chatIdFor(user.email, selectedChat.email) : null;
+    const f = fresh.find((c) => c.id !== openId);
+    if (f) {
+      const other = (f.participants || []).find((p) => p !== user.email) || "";
+      const name = f.names?.[api.emailKey(other)] || other;
+      showToast({ text: `New message from ${name}`, action: () => openChat(other, name) });
+    }
+  }, [net.unreadChats, netLoaded]);
+
+  const netValue = {
+    ...net,
+    badgeCount: net.pendingIncoming.length + net.unreadChats.length,
+    connect: (email) => api.connectWith(user.email, email).catch(() => {}),
+    withdraw: (email) => api.withdrawConnection(user.email, email).catch(() => {}),
+    decline: (email) => api.declineConnection(user.email, email).catch(() => {}),
+    disconnect: (email) => api.disconnectFrom(user.email, email).catch(() => {}),
+    openChat,
+  };
+
+  const handleLogout = async () => { await signOut(); setUser(null); setAuthUser(null); setView("home"); setSelectedChat(null); };
 
   // Sessions pre-assigned to this delegate via a matching group tag — these
   // are always part of "My Agenda" and can't be removed by the attendee.
@@ -1841,13 +2094,15 @@ export default function App() {
           <div className="flex-1 flex items-center justify-center"><p style={{ color: C.slate }} className="text-[13px]">Loading…</p></div>
         ) : (
           <ContentContext.Provider value={{ sessions, speakers, days, venueSpots, eventConfig, contentLoading }}>
-            {view === "home" && <HomeView user={user} announcements={announcements} setView={setView} openSession={openSession} itinerary={effectiveItinerary} />}
+          <NetContext.Provider value={netValue}>
+            {view === "home" && <HomeView user={user} announcements={announcements} setView={setView} openSession={openSession} itinerary={effectiveItinerary} goNetwork={goNetwork} />}
             {view === "agenda" && <AgendaView itinerary={effectiveItinerary} toggleSave={toggleSave} openSession={openSession} lockedIds={assignedSessionIds} />}
             {view === "itinerary" && <ItineraryView itinerary={effectiveItinerary} toggleSave={toggleSave} openSession={openSession} lockedIds={assignedSessionIds} />}
             {view === "live" && <LiveView user={user} />}
             {view === "more" && <MoreView setView={setView} user={user} onLogout={handleLogout} />}
             {view === "speakers" && <SpeakersView onOpenSpeaker={openSpeaker} />}
-            {view === "network" && <NetworkView user={user} />}
+            {view === "network" && <NetworkView user={user} tab={networkTab} setTab={setNetworkTab} />}
+            {view === "chats" && <ChatsView user={user} />}
             {view === "venue" && <VenueView />}
             {view === "announcements" && <AnnouncementsView user={user} announcements={announcements} refresh={loadAnnouncements} />}
             {view === "allowlist" && <AllowlistView user={user} />}
@@ -1862,6 +2117,27 @@ export default function App() {
             {selectedSession && <SessionDetail session={selectedSession} itinerary={effectiveItinerary} toggleSave={toggleSave} onClose={() => setSelectedSession(null)} onOpenSpeaker={openSpeaker} goLive={goLiveFor} locked={assignedSessionIds.includes(selectedSession.id)} />}
             {selectedSpeaker && <SpeakerDetail sp={selectedSpeaker} onClose={() => setSelectedSpeaker(null)} onOpenSession={(s) => { setSelectedSpeaker(null); setSelectedSession(s); }} />}
             {selectedThread && <MessageThread user={user} threadEmail={selectedThread.email} threadTitle={selectedThread.name} onBack={() => setSelectedThread(null)} overlay />}
+            {selectedChat && (
+              <MessageThread
+                key={selectedChat.email}
+                user={user}
+                threadEmail={api.chatIdFor(user.email, selectedChat.email)}
+                threadTitle={selectedChat.name}
+                onBack={() => setSelectedChat(null)}
+                overlay
+                subscribeFn={api.subscribeChatMessages}
+                sendFn={(_, { text }) => api.sendChatMessage(user.email, selectedChat.email, { senderName: user.name, otherName: selectedChat.name, text })}
+                onRead={() => api.markChatRead(user.email, selectedChat.email).catch(() => {})}
+              />
+            )}
+            {toast && (
+              <button onClick={() => { const t = toast; setToast(null); t.action && t.action(); }} style={{ background: C.navy, top: "calc(env(safe-area-inset-top) + 10px)" }} className="absolute left-3 right-3 z-[60] rounded-2xl px-4 py-3 shadow-xl flex items-center gap-3 text-left">
+                <div style={{ background: "rgba(255,255,255,0.12)" }} className="rounded-full p-2 flex-shrink-0"><Bell size={15} color={C.white} /></div>
+                <span style={{ color: C.white }} className="text-[13px] font-semibold flex-1">{toast.text}</span>
+                <ChevronRight size={16} color="#B9C4D6" />
+              </button>
+            )}
+          </NetContext.Provider>
           </ContentContext.Provider>
         )}
       </div>
