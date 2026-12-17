@@ -497,3 +497,11 @@ export function subscribeMyPollResponse(pollId, email, onChange) {
 export async function submitPollResponse(pollId, email, payload) {
   await setDoc(doc(db, "livePolls", pollId, "responses", email), { email, ...payload, createdAt: serverTimestamp() });
 }
+/* ADD TO THE END OF src/api.js (deleteDoc, getDocs, collection, doc are already imported). */
+
+// Organizer: delete a Q&A question and its upvotes.
+export async function deleteQuestion(questionId) {
+  const ups = await getDocs(collection(db, "qaQuestions", questionId, "upvotes"));
+  await Promise.all(ups.docs.map((u) => deleteDoc(u.ref)));
+  await deleteDoc(doc(db, "qaQuestions", questionId));
+}

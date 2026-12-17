@@ -808,6 +808,10 @@ function LiveView({ user, initialSessionId, openPolls = [] }) {
     await loadQa();
   };
   const upvote = async (id) => { await api.upvoteQuestion(id, user.email); await loadQa(); };
+  const removeQuestion = async (id) => {
+    if (!window.confirm("Delete this question for everyone?")) return;
+    try { await api.deleteQuestion(id); await loadQa(); } catch { alert("Couldn't delete — check your connection."); }
+  };
   const sortedQa = [...qa].sort((a, b) => b.upvotes.length - a.upvotes.length);
 
   return (
@@ -834,6 +838,7 @@ function LiveView({ user, initialSessionId, openPolls = [] }) {
             {sortedQa.map((q) => (
               <div key={q.id} style={{ borderColor: C.cloud }} className="bg-white border rounded-xl p-3 flex items-start gap-3">
                 <div className="min-w-0 flex-1"><p style={{ color: C.navy }} className="text-[13px] leading-snug">{q.question}</p><p style={{ color: C.slate }} className="text-[11px] mt-1">{q.attendee_name}</p></div>
+                {user.isOrganizer && <button onClick={() => removeQuestion(q.id)} className="flex-shrink-0 p-1" aria-label="Delete question"><Trash2 size={15} color="#C0342C" /></button>}
                 <button onClick={() => upvote(q.id)} className="flex flex-col items-center flex-shrink-0 gap-0.5">
                   <ThumbsUp size={14} color={q.upvotes.includes(user.email) ? C.blue : C.slate} fill={q.upvotes.includes(user.email) ? C.blue : "none"} />
                   <span style={{ color: C.slate }} className="text-[10.5px] font-semibold">{q.upvotes.length}</span>
