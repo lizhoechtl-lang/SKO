@@ -138,13 +138,14 @@ function LoginScreen() {
       <div className="relative overflow-hidden px-7 pt-14 pb-10 flex-shrink-0" style={{ backgroundColor: C.navy, backgroundImage: "url(/images/hero.jpg)", backgroundSize: "cover", backgroundPosition: "72% 100%" }}>
         <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(10,29,55,0.78) 0%, rgba(10,29,55,0.4) 60%, rgba(10,29,55,0.2) 100%)" }} />
         <div className="relative">
-          <div className="flex items-center gap-2 mb-8">
+          <div className="flex items-center gap-2 mb-6">
             <img src="/icons/logo-mark-white.png" alt="" style={{ width: 30, height: 30 }} />
-            <span style={{ color: C.white, fontWeight: 800, fontSize: 20, letterSpacing: "0.02em" }}>RIB</span>
+            <span style={{ color: C.white, fontWeight: 800, fontSize: 20, letterSpacing: "0.02em" }}>RIB Uplift</span>
           </div>
           <h1 style={{ color: C.white, fontWeight: 800, fontSize: 28, lineHeight: 1.15 }}>Global Revenue<br />Summit <span style={{ color: "#7EC1F5" }}>2027</span></h1>
           <div className="mt-3"><Eyebrow color="#7EC1F5">Istanbul</Eyebrow></div>
-          <p style={{ color: "#B9C4D6", fontSize: 12, letterSpacing: "0.08em" }} className="uppercase mt-4">Building Better Together</p>
+          <p style={{ color: C.white, fontWeight: 900, fontSize: "min(38px, 10.5vw)", lineHeight: 0.98, letterSpacing: "-0.01em", textTransform: "uppercase" }} className="mt-6">Uplift what's<br /><span style={{ color: C.blue }}>possible.</span></p>
+          <p style={{ color: C.white, fontSize: 13.5, lineHeight: 1.45 }} className="mt-4">Look higher. Think bigger. Connect stronger. Execute better.<br /><strong style={{ fontWeight: 700 }}>And lift what's possible, together.</strong></p>
         </div>
       </div>
 
