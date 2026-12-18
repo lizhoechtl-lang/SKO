@@ -135,8 +135,8 @@ function LoginScreen() {
 
   return (
     <div className="h-full flex flex-col" style={{ background: C.navy, paddingTop: "env(safe-area-inset-top)" }}>
-      <div className="relative overflow-hidden px-7 pt-14 pb-10 flex-shrink-0">
-        <WorldArcBg />
+      <div className="relative overflow-hidden px-7 pt-14 pb-10 flex-shrink-0" style={{ backgroundColor: C.navy, backgroundImage: "url(/images/hero.jpg)", backgroundSize: "cover", backgroundPosition: "72% 100%" }}>
+        <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(10,29,55,0.78) 0%, rgba(10,29,55,0.4) 60%, rgba(10,29,55,0.2) 100%)" }} />
         <div className="relative">
           <div className="flex items-center gap-2 mb-8">
             <img src="/icons/logo-mark-white.png" alt="" style={{ width: 30, height: 30 }} />
@@ -1125,8 +1125,8 @@ function VenueView() {
     <div className="flex-1 flex flex-col min-h-0">
       <AppBar title="Venue & Map" />
       <div className="flex-1 overflow-y-auto" style={{ background: C.bg }}>
-        <div className="relative overflow-hidden mx-4 mt-4 rounded-2xl" style={{ background: C.navy, height: 150 }}>
-          <WorldArcBg />
+        <div className="relative overflow-hidden mx-4 mt-4 rounded-2xl" style={{ backgroundColor: C.navy, backgroundImage: "url(/images/hero.jpg)", backgroundSize: "cover", backgroundPosition: "72% 100%", height: 150 }}>
+          <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(10,29,55,0.15) 0%, rgba(10,29,55,0.55) 55%, rgba(10,29,55,0.85) 100%)" }} />
           <div className="relative h-full flex flex-col justify-end p-4">
             <p style={{ color: C.white }} className="font-bold text-[15px]">{eventConfig.hotelName || ""}</p>
             <p style={{ color: "#B9C4D6" }} className="text-[12px]">{eventConfig.hotelAddress || ""}</p>
