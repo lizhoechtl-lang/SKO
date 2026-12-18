@@ -154,7 +154,7 @@ function LoginScreen() {
         <p style={{ color: C.slate }} className="text-[13px] mb-6">Sign in with your registration email and the Summit password from your confirmation.</p>
 
         <label style={{ color: C.slate }} className="text-[11px] font-semibold uppercase tracking-wide mb-1 block">Work email</label>
-        <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="jordan@company.com" type="email"
+        <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="firstname.surname@rib-software.com" type="email"
           style={{ borderColor: C.cloud }} className="w-full border rounded-xl px-3.5 py-2.5 text-[14px] mb-4 outline-none" onKeyDown={(e) => e.key === "Enter" && submit()} />
 
         <label style={{ color: C.slate }} className="text-[11px] font-semibold uppercase tracking-wide mb-1 block">Password</label>
@@ -280,8 +280,8 @@ function HomeView({ user, announcements, setView, openSession, itinerary, goNetw
         <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(10,29,55,0.78) 0%, rgba(10,29,55,0.35) 55%, rgba(10,29,55,0.15) 100%)" }} />
         <div className="relative">
           <div className="flex items-center gap-3 mb-5">
-            <img src="/icons/logo-mark-white.png" alt="" style={{ height: "calc(2 * 1.2 * min(22px, 5.6vw))", width: "auto", flexShrink: 0 }} />
-            <span style={{ color: C.white, fontWeight: 700, fontSize: "min(22px, 5.6vw)", letterSpacing: "0.01em", lineHeight: 1.2, whiteSpace: "nowrap" }}>RIB Uplift 2027 |<br />Global Revenue Summit</span>
+            <img src="/icons/logo-mark-white.png" alt="" style={{ height: "calc(2 * 1.2 * min(18px, 4.7vw))", width: "auto", flexShrink: 0 }} />
+            <span style={{ color: C.white, fontWeight: 700, fontSize: "min(18px, 4.7vw)", letterSpacing: "0.01em", lineHeight: 1.2, whiteSpace: "nowrap" }}>RIB Uplift |<br />Global Revenue Summit 2027</span>
           </div>
           <p style={{ color: "#B9C4D6" }} className="text-[12px]">Welcome back,</p>
           <h1 style={{ color: C.white }} className="text-[22px] font-bold mb-4">{user.name.split(" ")[0]}</h1>
