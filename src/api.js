@@ -505,3 +505,14 @@ export async function deleteQuestion(questionId) {
   await Promise.all(ups.docs.map((u) => deleteDoc(u.ref)));
   await deleteDoc(doc(db, "qaQuestions", questionId));
 }
+// APPEND to your src/api.js (deleteDoc is already imported from the polls update; if not, add it to the
+// firebase/firestore import list at the top of api.js).
+
+// Organizer: remove attendees from the event. Deletes their profile and allow-list entry, so they vanish
+// from the directory and the app no longer lets them in (they see "not registered").
+export async function removeAttendees(emails) {
+  await Promise.all(emails.flatMap((e) => [
+    deleteDoc(doc(db, "attendees", e)),
+    deleteDoc(doc(db, "allowedAttendees", e)),
+  ]));
+}
