@@ -213,42 +213,20 @@ function LoginScreen() {
 /* Fallback shown only if someone is signed in but no attendee profile
    exists yet in Firestore — shouldn't happen for accounts created by the
    bulk script, but kept as a safety net. */
-function CompleteProfileScreen({ email, onDone }) {
-  const [name, setName] = useState("");
-  const [company, setCompany] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  const submit = async () => {
-    if (!name.trim()) { setError("Enter your name to continue."); return; }
-    setBusy(true);
-    try {
-      const profile = await api.upsertAttendeeProfile({ email, name: name.trim(), company: company.trim() });
-      onDone(profile);
-    } catch {
-      setError("Something went wrong — try again.");
-    }
-    setBusy(false);
-  };
-
+// Shown if someone signs in with an account that has no attendee record (profiles are created by the organizers).
+function NotRegisteredScreen({ email, onSignOut }) {
   return (
     <div className="h-full flex flex-col" style={{ background: C.navy, paddingTop: "env(safe-area-inset-top)" }}>
-      <div className="relative overflow-hidden px-7 pt-14 pb-10 flex-shrink-0">
-        <WorldArcBg />
+      <div className="relative overflow-hidden px-7 pt-14 pb-10 flex-shrink-0" style={{ backgroundImage: "url(/images/hero.jpg)", backgroundSize: "cover", backgroundPosition: "72% 100%" }}>
+        <div className="absolute inset-0" style={{ background: "rgba(10,29,55,0.7)" }} />
         <div className="relative">
-          <h1 style={{ color: C.white, fontWeight: 800, fontSize: 24 }}>You're signed in.<br />One more step.</h1>
+          <h1 style={{ color: C.white, fontWeight: 800, fontSize: 24, lineHeight: 1.2 }}>We couldn't find<br />your registration.</h1>
           <p style={{ color: "#B9C4D6" }} className="text-[13px] mt-2">{email}</p>
         </div>
       </div>
       <div className="flex-1 bg-white rounded-t-[28px] px-7 pt-8 pb-8 flex flex-col overflow-y-auto">
-        <label style={{ color: C.slate }} className="text-[11px] font-semibold uppercase tracking-wide mb-1 block">Full name</label>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Jordan Vale" style={{ borderColor: C.cloud }} className="w-full border rounded-xl px-3.5 py-2.5 text-[14px] mb-4 outline-none" />
-        <label style={{ color: C.slate }} className="text-[11px] font-semibold uppercase tracking-wide mb-1 block">Company (optional)</label>
-        <input value={company} onChange={(e) => setCompany(e.target.value)} placeholder="RIB — EMEA" style={{ borderColor: C.cloud }} className="w-full border rounded-xl px-3.5 py-2.5 text-[14px] mb-2 outline-none" />
-        {error && <p style={{ color: "#C0342C" }} className="text-[12px] mt-2">{error}</p>}
-        <button onClick={submit} disabled={busy} style={{ background: C.blue }} className="mt-6 w-full text-white rounded-xl py-3 font-semibold text-[14px] disabled:opacity-60">
-          {busy ? "Saving…" : "Enter the Summit"}
-        </button>
+        <p style={{ color: C.navy }} className="text-[14px] leading-relaxed">This email is signed in, but it isn't on the attendee list for RIB Uplift 2027. Please contact the organizers so they can add you, then sign in again.</p>
+        <button onClick={onSignOut} style={{ background: C.blue }} className="mt-6 w-full text-white rounded-xl py-3 font-semibold text-[14px]">Sign out</button>
       </div>
     </div>
   );
@@ -315,7 +293,7 @@ function HomeView({ user, announcements, setView, openSession, itinerary, goNetw
         <div className="relative">
           <div className="flex items-center gap-3 mb-5">
             <img src="/icons/logo-mark-white.png" alt="" style={{ height: "calc(2 * 1.2 * min(18px, 4.7vw))", width: "auto", flexShrink: 0 }} />
-            <span style={{ color: C.white, fontWeight: 700, fontSize: "min(18px, 4.7vw)", letterSpacing: "0.01em", lineHeight: 1.2, whiteSpace: "nowrap" }}>RIB Uplift |<br />Global Revenue Summit 2027</span>
+            <span style={{ color: C.white, fontWeight: 700, fontSize: "min(18px, 4.7vw)", letterSpacing: "0.01em", lineHeight: 1.2, whiteSpace: "nowrap" }}>RIB Uplift<br />Global Revenue Summit 2027</span>
           </div>
           <p style={{ color: "#B9C4D6" }} className="text-[12px]">Welcome back,</p>
           <h1 style={{ color: C.white }} className="text-[22px] font-bold mb-4">{user.name.split(" ")[0]}</h1>
@@ -2735,7 +2713,7 @@ export default function App() {
         {!authUser ? (
           <LoginScreen />
         ) : !user ? (
-          <CompleteProfileScreen email={authUser.email} onDone={(profile) => setUser({ ...profile, isOrganizer: profile.is_organizer ?? profile.isOrganizer })} />
+          <NotRegisteredScreen email={authUser.email} onSignOut={handleLogout} />
         ) : contentLoading ? (
           <div className="flex-1 flex items-center justify-center"><p style={{ color: C.slate }} className="text-[13px]">Loading…</p></div>
         ) : (
