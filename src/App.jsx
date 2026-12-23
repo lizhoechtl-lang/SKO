@@ -3,7 +3,7 @@ import {
   Home, CalendarDays, Users, Radio, MoreHorizontal, MapPin, Clock, Heart,
   ChevronRight, ChevronLeft, Search, Bell, LogOut, Send, ThumbsUp,
   BarChart3, Plus, Check, Mic2, Coffee, Ship, PartyPopper, Mail,
-  ArrowRight, Sparkles, Building2, Star, Briefcase, Navigation, Shield, Lock, Trash2, MessageCircle, X, Edit3, Tag, ZoomIn, ZoomOut, Layers, ThumbsDown, Cloud, ExternalLink, BookOpen, Globe
+  ArrowRight, Sparkles, Building2, Star, Briefcase, Navigation, Shield, Lock, Trash2, MessageCircle, X, Edit3, Tag, ZoomIn, ZoomOut, Layers, ThumbsDown, Cloud, ExternalLink, BookOpen, Globe, LayoutDashboard, Download, Megaphone, Smartphone
 } from "lucide-react";
 import { signInWithPassword, getCurrentUser, onAuthChange, signOut } from "./firebaseClient";
 import * as api from "./api";
@@ -1370,11 +1370,13 @@ function GuideView({ setView, onOpenSpeaker }) {
 /* ---------------------------------------------------------------------- */
 /*  BUILDER SHARED PIECES — a slide-up form sheet, used by all 3 builders */
 /* ---------------------------------------------------------------------- */
+const DrawerCtx = createContext(false);
 function BuilderSheet({ title, onClose, onDelete, deleteLabel, children }) {
+  const drawer = useContext(DrawerCtx);
   return (
-    <div className="absolute inset-0 z-50 flex flex-col justify-end">
+    <div className={"absolute inset-0 z-50 flex " + (drawer ? "flex-row justify-end" : "flex-col justify-end")}>
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="relative bg-white rounded-t-[24px] flex flex-col overflow-hidden" style={{ maxHeight: "92%" }}>
+      <div className={"relative bg-white flex flex-col overflow-hidden " + (drawer ? "h-full shadow-2xl" : "rounded-t-[24px]")} style={drawer ? { width: 560, maxWidth: "100%" } : { maxHeight: "92%" }}>
         <div style={{ borderColor: C.cloud }} className="flex items-center justify-between px-5 py-4 border-b flex-shrink-0">
           <h2 style={{ color: C.navy }} className="font-bold text-[16px]">{title}</h2>
           <button onClick={onClose}><X size={20} color={C.slate} /></button>
@@ -2003,7 +2005,7 @@ function VenueSpotForm({ spot, onClose, onSaved }) {
   );
 }
 
-function VenueBuilderView({ user }) {
+function VenueBuilderView({ user, wide }) {
   const { venueSpots, eventConfig } = useContent();
   const [editing, setEditing] = useState(undefined);
   const [hotel, setHotel] = useState({ hotelName: eventConfig.hotelName || "", hotelAddress: eventConfig.hotelAddress || "", mapQuery: eventConfig.mapQuery || "", hotelWebsite: eventConfig.hotelWebsite || "", guideWelcome: eventConfig.guideWelcome || "" });
@@ -2046,8 +2048,10 @@ function VenueBuilderView({ user }) {
 
   return (
     <div className="flex-1 flex flex-col min-h-0 relative">
-      <AppBar title="Venue Builder" />
-      <div className="flex-1 overflow-y-auto px-4 py-4" style={{ background: C.bg }}>
+      {!wide && <AppBar title="Venue Builder" />}
+      <div className={"flex-1 overflow-y-auto " + (wide ? "px-8 py-6" : "px-4 py-4")} style={{ background: C.bg }}>
+        <div className={wide ? "grid grid-cols-2 gap-6 items-start" : ""}>
+        <div>
         <div style={{ borderColor: C.blue }} className="bg-white border-2 rounded-2xl p-3.5 mb-5">
           <p style={{ color: C.blue }} className="text-[10.5px] font-bold uppercase tracking-wide mb-2">Main venue</p>
           <Field label="Hotel name"><input value={hotel.hotelName} onChange={(e) => setHotel({ ...hotel, hotelName: e.target.value })} style={inputStyle} className={inputCls} /></Field>
@@ -2080,6 +2084,8 @@ function VenueBuilderView({ user }) {
           {plansSaved && <span style={{ color: C.green }} className="text-[12px] font-semibold ml-3">Saved</span>}
         </div>
 
+        </div>
+        <div>
         <div className="flex items-center justify-between mb-2 px-1">
           <Eyebrow color={C.slate}>Location cards</Eyebrow>
           <button onClick={() => setEditing(null)} style={{ color: C.blue }} className="text-[12px] font-semibold flex items-center gap-1"><Plus size={13} /> Add</button>
@@ -2095,6 +2101,8 @@ function VenueBuilderView({ user }) {
               </button>
             );
           })}
+        </div>
+        </div>
         </div>
       </div>
       {editing !== undefined && <VenueSpotForm spot={editing} onClose={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />}
@@ -2745,6 +2753,661 @@ function ManageGroupsView({ user }) {
 }
 
 /* ---------------------------------------------------------------------- */
+/*  ADMIN CONSOLE — desktop layout for organizers                           */
+/* ---------------------------------------------------------------------- */
+function useIsDesktop() {
+  const q = "(min-width: 1024px)";
+  const [on, setOn] = useState(() => typeof window !== "undefined" && window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const h = () => setOn(m.matches);
+    h();
+    m.addEventListener ? m.addEventListener("change", h) : m.addListener(h);
+    return () => { m.removeEventListener ? m.removeEventListener("change", h) : m.removeListener(h); };
+  }, []);
+  return on;
+}
+
+function PageHeader({ title, subtitle, children }) {
+  return (
+    <div style={{ borderColor: C.cloud }} className="flex items-center justify-between gap-4 px-8 py-5 border-b bg-white flex-shrink-0">
+      <div className="min-w-0">
+        <h1 style={{ color: C.navy }} className="font-bold text-[22px] leading-tight">{title}</h1>
+        {subtitle && <p style={{ color: C.slate }} className="text-[13px] mt-0.5">{subtitle}</p>}
+      </div>
+      <div className="flex items-center gap-2 flex-shrink-0">{children}</div>
+    </div>
+  );
+}
+const btnPrimary = (extra = "") => "text-white rounded-lg px-3.5 py-2 text-[13px] font-semibold flex items-center gap-1.5 disabled:opacity-50 " + extra;
+function Th({ children, w }) { return <th style={{ color: C.slate, width: w }} className="text-left text-[11px] font-semibold uppercase tracking-wide px-4 py-2.5 whitespace-nowrap">{children}</th>; }
+function Td({ children, className = "" }) { return <td className={"px-4 py-2.5 align-middle text-[13px] " + className}>{children}</td>; }
+function TableCard({ children }) {
+  return <div style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl overflow-hidden"><div className="overflow-x-auto"><table className="w-full border-collapse">{children}</table></div></div>;
+}
+function Dot({ on, label }) {
+  return <span title={label} style={{ background: on ? C.green : C.cloud }} className="inline-block w-2 h-2 rounded-full" />;
+}
+function SearchBox({ value, onChange, placeholder }) {
+  return (
+    <div style={{ borderColor: C.cloud }} className="flex items-center gap-2 bg-white border rounded-lg px-3 py-2 w-[320px] max-w-full">
+      <Search size={14} color={C.slate} />
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="flex-1 min-w-0 text-[13px] outline-none bg-transparent" />
+    </div>
+  );
+}
+function PanelFrame({ children }) {
+  return (
+    <div className="flex-1 min-h-0 flex justify-center overflow-hidden" style={{ background: C.bg }}>
+      <div style={{ borderColor: C.cloud }} className="w-full max-w-[760px] bg-white border-x flex flex-col min-h-0 relative">{children}</div>
+    </div>
+  );
+}
+
+function ConsoleOverview({ user, setSec, openPollCount, announcements }) {
+  const { sessions, speakers, days } = useContent();
+  const [attendees, setAttendees] = useState(null);
+  useEffect(() => { api.getAllAttendees().then(setAttendees).catch(() => setAttendees([])); }, []);
+  const at = attendees || [];
+  const noDesc = sessions.filter((s) => !(s.desc || "").trim()).length;
+  const noSpeakers = sessions.filter((s) => (s.track || "") && !(s.speakers || []).length).length;
+  const noGroup = at.filter((x) => !(x.groups || []).length).length;
+  const noPhoto = speakers.filter((s) => !s.photo).length;
+  const stats = [
+    { label: "Attendees", value: attendees ? at.length : "…", sec: "attendees" },
+    { label: "Sessions", value: sessions.length, sec: "agenda" },
+    { label: "Speakers", value: speakers.length, sec: "speakers" },
+    { label: "Live polls open", value: openPollCount, sec: "polls" },
+  ];
+  const todo = [
+    { n: noDesc, text: "sessions have no description yet", sec: "agenda" },
+    { n: noPhoto, text: "speakers have no head shot", sec: "speakers" },
+    { n: attendees ? noGroup : 0, text: "attendees are not in any group", sec: "attendees" },
+  ].filter((t) => t.n > 0);
+  return (
+    <div className="flex-1 overflow-y-auto px-8 py-6 space-y-6">
+      <div className="grid grid-cols-4 gap-4">
+        {stats.map((s) => (
+          <button key={s.label} onClick={() => setSec(s.sec)} style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl p-5 text-left hover:shadow-sm transition-shadow">
+            <p style={{ color: C.slate }} className="text-[12px] font-semibold uppercase tracking-wide">{s.label}</p>
+            <p style={{ color: C.navy }} className="text-[32px] font-bold mt-1 leading-none">{s.value}</p>
+          </button>
+        ))}
+      </div>
+      <div className="grid grid-cols-3 gap-6">
+        <div className="col-span-2 space-y-6">
+          <div style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl p-5">
+            <p style={{ color: C.navy }} className="font-bold text-[15px] mb-3">To do</p>
+            {todo.length === 0 ? <p style={{ color: C.slate }} className="text-[13px]">Everything looks complete.</p> : (
+              <div className="space-y-2">
+                {todo.map((t) => (
+                  <button key={t.text} onClick={() => setSec(t.sec)} className="w-full flex items-center gap-3 text-left rounded-lg px-3 py-2.5 hover:bg-[#F6F7F9]">
+                    <span style={{ background: C.amber + "18", color: C.amber }} className="rounded-md px-2 py-0.5 text-[13px] font-bold">{t.n}</span>
+                    <span style={{ color: C.navy }} className="text-[13px] flex-1">{t.text}</span>
+                    <ChevronRight size={15} color={C.slate} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl p-5">
+            <div className="flex items-center justify-between mb-3">
+              <p style={{ color: C.navy }} className="font-bold text-[15px]">Latest announcements</p>
+              <button onClick={() => setSec("announcements")} style={{ color: C.blue }} className="text-[12.5px] font-semibold">Post new</button>
+            </div>
+            {announcements.length === 0 && <p style={{ color: C.slate }} className="text-[13px]">No announcements yet.</p>}
+            {announcements.slice(0, 3).map((n) => (
+              <div key={n.id} style={{ borderColor: C.cloud }} className="border-t first:border-t-0 py-2.5">
+                <p style={{ color: C.navy }} className="text-[13.5px] font-semibold">{n.title}</p>
+                <p style={{ color: C.slate }} className="text-[12px] mt-0.5 line-clamp-2">{(n.body || "").replace(/\[\/?[a-z]+\]/g, "")}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl p-5 h-fit">
+          <p style={{ color: C.navy }} className="font-bold text-[15px] mb-3">Event days</p>
+          {[...days].sort((x, y) => x.day - y.day).map((d) => (
+            <div key={d.day} style={{ borderColor: C.cloud }} className="border-t first:border-t-0 py-2.5">
+              <p style={{ color: C.navy }} className="text-[13px] font-semibold">{d.label} – {fmtDate(d.date, "short")}</p>
+              <p style={{ color: C.slate }} className="text-[12px]">{sessions.filter((s) => s.day === d.day).length} sessions{d.sub ? ` · ${d.sub}` : ""}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ConsoleAgenda() {
+  const { sessions, speakers, days } = useContent();
+  const [editingSession, setEditingSession] = useState(undefined);
+  const [editingDay, setEditingDay] = useState(undefined);
+  const [dayFilter, setDayFilter] = useState(null);
+  const [q, setQ] = useState("");
+  const [onlyMissing, setOnlyMissing] = useState(false);
+  const ql = q.toLowerCase();
+  const sorted = [...sessions].sort((x, y) => (x.date + x.start).localeCompare(y.date + y.start));
+  const list = sorted
+    .filter((s) => dayFilter === null || s.day === dayFilter)
+    .filter((s) => !ql || (s.title || "").toLowerCase().includes(ql) || (s.room || "").toLowerCase().includes(ql) || (s.track || "").toLowerCase().includes(ql))
+    .filter((s) => !onlyMissing || !(s.desc || "").trim());
+  return (
+    <>
+      <PageHeader title="Agenda" subtitle={`${sessions.length} sessions across ${days.length} days`}>
+        <button onClick={() => setEditingDay(null)} style={{ borderColor: C.cloud, color: C.navy }} className="border bg-white rounded-lg px-3.5 py-2 text-[13px] font-semibold flex items-center gap-1.5"><Plus size={14} /> Add day</button>
+        <button onClick={() => setEditingSession(null)} style={{ background: C.blue }} className={btnPrimary()}><Plus size={14} /> Add session</button>
+      </PageHeader>
+      <div className="flex-1 overflow-y-auto px-8 py-5">
+        <div className="flex items-center gap-2 flex-wrap mb-4">
+          <GroupChip label="All days" active={dayFilter === null} onClick={() => setDayFilter(null)} count={sessions.length} />
+          {[...days].sort((x, y) => x.day - y.day).map((d) => (
+            <span key={d.day} className="inline-flex items-center gap-1">
+              <GroupChip label={`${d.label} · ${fmtDate(d.date, "short")}`} active={dayFilter === d.day} onClick={() => setDayFilter(d.day)} count={sessions.filter((s) => s.day === d.day).length} />
+              <button title="Edit day" onClick={() => setEditingDay(d)}><Edit3 size={12} color={C.slate} /></button>
+            </span>
+          ))}
+          <div className="flex-1" />
+          <label style={{ color: C.slate }} className="text-[12.5px] flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} /> No description yet</label>
+          <SearchBox value={q} onChange={setQ} placeholder="Search title, room or track…" />
+        </div>
+        <TableCard>
+          <thead style={{ background: C.bg }}><tr><Th w={150}>When</Th><Th>Session</Th><Th>Track</Th><Th>Room</Th><Th>Speakers</Th><Th>Groups</Th><Th w={90}>Content</Th></tr></thead>
+          <tbody>
+            {list.map((s) => (
+              <tr key={s.id} onClick={() => setEditingSession(s)} style={{ borderColor: C.cloud }} className="border-t cursor-pointer hover:bg-[#F6F7F9]">
+                <Td className="whitespace-nowrap"><span style={{ color: C.navy }} className="font-semibold">{s.start}–{s.end}</span><br /><span style={{ color: C.slate }} className="text-[11.5px]">{dayInfo(days, s.day).label} · {fmtDate(s.date, "short")}</span></Td>
+                <Td><span style={{ color: C.navy }} className="font-semibold">{s.title}</span></Td>
+                <Td><TrackTag track={s.track} /></Td>
+                <Td><span style={{ color: C.slate }}>{s.room || "—"}</span></Td>
+                <Td><span style={{ color: C.slate }}>{(s.speakers || []).map((id) => findSpeaker(speakers, id)?.name).filter(Boolean).join(", ") || "—"}</span></Td>
+                <Td>{(s.assignedGroups || []).length ? <div className="flex flex-wrap gap-1">{s.assignedGroups.map((g) => <span key={g} style={{ background: C.amber + "15", color: C.amber }} className="rounded px-1.5 py-0.5 text-[10.5px] font-semibold">{g}</span>)}</div> : <span style={{ color: C.slate }}>—</span>}</Td>
+                <Td><span className="flex items-center gap-2.5" style={{ color: C.slate }}><span className="flex items-center gap-1 text-[11px]"><Dot on={!!(s.desc || "").trim()} />Desc</span><span className="flex items-center gap-1 text-[11px]"><Dot on={!!s.image} />Img</span></span></Td>
+              </tr>
+            ))}
+            {list.length === 0 && <tr><td colSpan={7} style={{ color: C.slate }} className="text-center text-[13px] py-10">No sessions match.</td></tr>}
+          </tbody>
+        </TableCard>
+      </div>
+      {editingSession !== undefined && <SessionForm session={editingSession} days={days} speakers={speakers} onClose={() => setEditingSession(undefined)} onSaved={() => setEditingSession(undefined)} />}
+      {editingDay !== undefined && <DayForm day={editingDay} onClose={() => setEditingDay(undefined)} onSaved={() => setEditingDay(undefined)} />}
+    </>
+  );
+}
+
+function ConsoleSpeakers() {
+  const { speakers, sessions } = useContent();
+  const [editing, setEditing] = useState(undefined);
+  const [q, setQ] = useState("");
+  const ql = q.toLowerCase();
+  const list = speakers.filter((s) => !ql || (s.name || "").toLowerCase().includes(ql) || (s.company || "").toLowerCase().includes(ql));
+  return (
+    <>
+      <PageHeader title="Speakers" subtitle={`${speakers.length} speakers`}>
+        <SearchBox value={q} onChange={setQ} placeholder="Search speakers…" />
+        <button onClick={() => setEditing(null)} style={{ background: C.blue }} className={btnPrimary()}><Plus size={14} /> Add speaker</button>
+      </PageHeader>
+      <div className="flex-1 overflow-y-auto px-8 py-5">
+        <TableCard>
+          <thead style={{ background: C.bg }}><tr><Th>Speaker</Th><Th>Title</Th><Th>Company</Th><Th>Sessions</Th><Th>LinkedIn</Th><Th w={90}>Content</Th></tr></thead>
+          <tbody>
+            {list.map((sp) => (
+              <tr key={sp.id} onClick={() => setEditing(sp)} style={{ borderColor: C.cloud }} className="border-t cursor-pointer hover:bg-[#F6F7F9]">
+                <Td><span className="flex items-center gap-3"><Avatar photo={sp.photo} initials={sp.initials} color={sp.color} size={36} /><span style={{ color: C.navy }} className="font-semibold">{sp.name}</span></span></Td>
+                <Td><span style={{ color: C.slate }}>{sp.title || "—"}</span></Td>
+                <Td><span style={{ color: C.slate }}>{sp.company || "—"}</span></Td>
+                <Td><span style={{ color: C.slate }}>{sessions.filter((s) => (s.speakers || []).includes(sp.id)).length}</span></Td>
+                <Td>{sp.linkedin ? <LinkedInLink url={sp.linkedin} label="Profile" /> : <span style={{ color: C.slate }}>—</span>}</Td>
+                <Td><span className="flex items-center gap-2.5" style={{ color: C.slate }}><span className="flex items-center gap-1 text-[11px]"><Dot on={!!sp.photo} />Photo</span><span className="flex items-center gap-1 text-[11px]"><Dot on={!!(sp.bio || "").trim()} />Bio</span></span></Td>
+              </tr>
+            ))}
+          </tbody>
+        </TableCard>
+      </div>
+      {editing !== undefined && <SpeakerForm speaker={editing} onClose={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />}
+    </>
+  );
+}
+
+function ConsoleAttendees({ me, onSelfChange }) {
+  const { sessions } = useContent();
+  const [attendees, setAttendees] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState(null);
+  const [selected, setSelected] = useState([]);
+  const [bulkGroup, setBulkGroup] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const load = async () => { setAttendees(await api.getAllAttendees()); setLoading(false); };
+  useEffect(() => { load(); }, []);
+
+  const allGroups = [...new Set([...attendees.flatMap((x) => x.groups || []), ...sessions.flatMap((s) => s.assignedGroups || [])])].sort((x, y) => x.localeCompare(y));
+  const counts = {};
+  attendees.forEach((x) => (x.groups || []).forEach((g) => { counts[g] = (counts[g] || 0) + 1; }));
+  const ql = q.toLowerCase();
+  const list = attendees
+    .filter((x) => (x.name || "").toLowerCase().includes(ql) || x.email.toLowerCase().includes(ql) || (x.company || "").toLowerCase().includes(ql))
+    .filter((x) => filter === null ? true : filter === "__none__" ? !(x.groups || []).length : filter === "__org__" ? !!(x.isOrganizer || x.is_organizer) : (x.groups || []).includes(filter))
+    .sort((x, y) => (x.name || "").localeCompare(y.name || ""));
+  const toggleOrganizer = async (x) => {
+    const cur = !!(x.isOrganizer || x.is_organizer);
+    const self = me && x.email === me.email;
+    if (!window.confirm(cur ? `Remove organizer access for ${x.name}?${self ? " You will lose access to this console." : ""}` : `Make ${x.name} an organizer? They will be able to edit the agenda, attendees and announcements.`)) return;
+    try { await api.setOrganizer(x.email, !cur); if (self) onSelfChange(!cur); await load(); } catch { alert("That didn't go through — check your connection."); }
+  };
+  const allShownSelected = list.length > 0 && list.every((x) => selected.includes(x.email));
+  const toggle = (email) => setSelected((s) => (s.includes(email) ? s.filter((e) => e !== email) : [...s, email]));
+  const toggleAll = () => setSelected(allShownSelected ? selected.filter((e) => !list.some((x) => x.email === e)) : [...new Set([...selected, ...list.map((x) => x.email)])]);
+  const runBulk = async (mode) => {
+    const g0 = bulkGroup.trim();
+    if (!g0 || !selected.length) return;
+    const g = allGroups.find((o) => o.toLowerCase() === g0.toLowerCase()) || g0;
+    setBusy(true);
+    try {
+      if (mode === "add") await api.addGroupToAttendees(selected, g); else await api.removeGroupFromAttendees(selected, g);
+      await load(); setBulkGroup("");
+    } catch { alert("That didn't go through — check your connection."); }
+    setBusy(false);
+  };
+  const exportCsv = () => {
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = [["email", "name", "company", "title", "linkedin", "groups", "organizer"], ...list.map((x) => [x.email, x.name, x.company, x.title, x.linkedin, (x.groups || []).join("; "), x.isOrganizer || x.is_organizer ? "yes" : ""])];
+    const blob = new Blob([rows.map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const el = document.createElement("a"); el.href = url; el.download = "rib-uplift-attendees.csv"; el.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return (
+    <>
+      <PageHeader title="Attendees & Groups" subtitle={loading ? "Loading…" : `${attendees.length} attendees · ${allGroups.length} groups`}>
+        <SearchBox value={q} onChange={setQ} placeholder="Search name, email or company…" />
+        <button onClick={exportCsv} style={{ borderColor: C.cloud, color: C.navy }} className="border bg-white rounded-lg px-3.5 py-2 text-[13px] font-semibold flex items-center gap-1.5"><Download size={14} /> Export CSV</button>
+      </PageHeader>
+      <div className="flex-1 overflow-y-auto px-8 py-5">
+        <div className="flex gap-1.5 flex-wrap mb-4">
+          <GroupChip label="All" active={filter === null} onClick={() => setFilter(null)} count={attendees.length} />
+          <GroupChip label="No group" active={filter === "__none__"} onClick={() => setFilter("__none__")} count={attendees.filter((x) => !(x.groups || []).length).length} />
+          <GroupChip label="Organizers" active={filter === "__org__"} onClick={() => setFilter("__org__")} count={attendees.filter((x) => x.isOrganizer || x.is_organizer).length} />
+          {allGroups.map((g) => <GroupChip key={g} label={g} active={filter === g} onClick={() => setFilter(g)} count={counts[g] || 0} />)}
+        </div>
+        {selected.length > 0 && (
+          <div style={{ background: C.navy }} className="rounded-xl px-4 py-3 mb-4 flex items-center gap-3 flex-wrap sticky top-0 z-10 shadow-lg">
+            <p className="text-white text-[13px] font-semibold">{selected.length} selected</p>
+            <input list="console-groups" value={bulkGroup} onChange={(e) => setBulkGroup(e.target.value)} placeholder="Group name" className="rounded-lg px-3 py-1.5 text-[13px] outline-none w-[220px]" />
+            <datalist id="console-groups">{allGroups.map((g) => <option key={g} value={g} />)}</datalist>
+            <button onClick={() => runBulk("add")} disabled={busy || !bulkGroup.trim()} style={{ background: C.blue }} className="text-white rounded-lg px-3.5 py-1.5 text-[13px] font-semibold disabled:opacity-50">Add to group</button>
+            <button onClick={() => runBulk("remove")} disabled={busy || !bulkGroup.trim()} className="bg-white rounded-lg px-3.5 py-1.5 text-[13px] font-semibold disabled:opacity-50" style={{ color: "#C0342C" }}>Remove from group</button>
+            <button onClick={() => setSelected([])} className="text-[12.5px] font-semibold ml-auto" style={{ color: "#B9C4D6" }}>Clear selection</button>
+          </div>
+        )}
+        <TableCard>
+          <thead style={{ background: C.bg }}><tr><Th w={44}><input type="checkbox" checked={allShownSelected} onChange={toggleAll} /></Th><Th>Name</Th><Th>Email</Th><Th>Company</Th><Th>Title</Th><Th>Groups</Th><Th>LinkedIn</Th><Th w={120}>Role</Th></tr></thead>
+          <tbody>
+            {list.map((x) => (
+              <tr key={x.email} onClick={() => setEditing(x)} style={{ borderColor: C.cloud, background: selected.includes(x.email) ? C.blue + "0D" : undefined }} className="border-t cursor-pointer hover:bg-[#F6F7F9]">
+                <Td><input type="checkbox" checked={selected.includes(x.email)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(x.email)} /></Td>
+                <Td><span style={{ color: C.navy }} className="font-semibold">{x.name}</span>{(x.isOrganizer || x.is_organizer) && <span style={{ color: C.purple }} className="text-[10px] font-bold ml-2">ORGANIZER</span>}</Td>
+                <Td><span style={{ color: C.slate }}>{x.email}</span></Td>
+                <Td><span style={{ color: C.slate }}>{x.company || "—"}</span></Td>
+                <Td><span style={{ color: C.slate }}>{x.title || "—"}</span></Td>
+                <Td>{(x.groups || []).length ? <div className="flex flex-wrap gap-1">{x.groups.map((g) => <span key={g} style={{ background: C.amber + "15", color: C.amber }} className="rounded px-1.5 py-0.5 text-[10.5px] font-semibold">{g}</span>)}</div> : <span style={{ color: C.slate }}>—</span>}</Td>
+                <Td>{x.linkedin ? <LinkedInLink url={x.linkedin} label="Profile" /> : <span style={{ color: C.slate }}>—</span>}</Td>
+                <Td><button onClick={(e) => { e.stopPropagation(); toggleOrganizer(x); }} style={{ background: (x.isOrganizer || x.is_organizer) ? C.amber : C.white, color: (x.isOrganizer || x.is_organizer) ? C.white : C.slate, borderColor: (x.isOrganizer || x.is_organizer) ? C.amber : C.cloud }} className="border rounded-lg px-2.5 py-1 text-[11.5px] font-semibold whitespace-nowrap">{(x.isOrganizer || x.is_organizer) ? "Organizer" : "Make organizer"}</button></Td>
+              </tr>
+            ))}
+            {!loading && list.length === 0 && <tr><td colSpan={8} style={{ color: C.slate }} className="text-center text-[13px] py-10">No attendees match.</td></tr>}
+          </tbody>
+        </TableCard>
+      </div>
+      {editing && <AttendeeEditSheet attendee={editing} allGroups={allGroups} sessions={sessions} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
+    </>
+  );
+}
+
+
+/* ---- Live polls: console layout + projector ("Present") mode ---- */
+function PollPublisher({ poll }) {
+  // Headless: while a poll is open, keeps aggregated results flowing to attendees (live mode).
+  const [responses, setResponses] = useState([]);
+  const last = useRef("");
+  useEffect(() => api.subscribePollResponses(poll.id, setResponses), [poll.id]);
+  const results = useMemo(() => aggregatePoll(poll, responses), [poll, responses]);
+  useEffect(() => {
+    if (poll.resultsMode !== "live") return;
+    const sig = JSON.stringify(results);
+    if (sig === last.current) return;
+    const t = setTimeout(() => { last.current = sig; api.publishPollResults(poll.id, results).catch(() => {}); }, 2500);
+    return () => clearTimeout(t);
+  }, [results, poll.resultsMode, poll.id]);
+  return null;
+}
+
+function BigResults({ poll, results, dark, scale = 1 }) {
+  const fg = dark ? "#FFFFFF" : C.navy;
+  const muted = dark ? "#9FB3CF" : C.slate;
+  const track = dark ? "rgba(255,255,255,0.10)" : C.bg;
+  const total = results?.total || 0;
+  const fs = (n) => Math.round(n * scale);
+  const footer = <p style={{ color: muted, fontSize: fs(14) }} className="mt-5 text-center">{total} response{total !== 1 ? "s" : ""}</p>;
+
+  if (poll.kind === "choice") {
+    const opts = poll.options || [];
+    const max = Math.max(1, ...opts.map((o) => results?.counts?.[o.id] || 0));
+    return (
+      <div>
+        <div style={{ gap: fs(14) }} className="flex flex-col">
+          {opts.map((o, i) => {
+            const n = results?.counts?.[o.id] || 0;
+            const pct = total ? Math.round((n / total) * 100) : 0;
+            const lead = n > 0 && n === max;
+            const col = dark ? ["#3D9BE9", "#5EE0A8", "#FFC46B", "#C4A8FF", "#6CB8FF", "#FF8A80"][i % 6] : CLOUD_COLORS[i % CLOUD_COLORS.length];
+            return (
+              <div key={o.id}>
+                <div className="flex items-baseline justify-between gap-4">
+                  <span style={{ color: fg, fontSize: fs(17), fontWeight: lead ? 700 : 500 }}>{o.label}</span>
+                  <span style={{ color: fg, fontSize: fs(17), fontWeight: 700 }}>{pct}% <span style={{ color: muted, fontWeight: 500, fontSize: fs(13) }}>({n})</span></span>
+                </div>
+                <div style={{ background: track, height: fs(18), borderRadius: 99 }} className="mt-1.5 overflow-hidden"><div style={{ width: `${pct}%`, background: col, height: "100%", borderRadius: 99, transition: "width .6s ease" }} /></div>
+              </div>
+            );
+          })}
+        </div>
+        {footer}
+      </div>
+    );
+  }
+  if (poll.kind === "wordcloud") {
+    const words = results?.words || [];
+    const mx = Math.max(1, ...words.map((x) => x.n));
+    return (
+      <div>
+        {words.length === 0 ? <p style={{ color: muted, fontSize: fs(16) }} className="text-center py-8">Waiting for answers…</p> : (
+          <div className="flex flex-wrap items-center justify-center" style={{ columnGap: fs(22), rowGap: fs(8) }}>
+            {words.map((x, i) => <span key={x.w} style={{ fontSize: fs(18) + Math.round((x.n / mx) * fs(64)), color: dark ? ["#6CB8FF", "#FFFFFF", "#5EE0A8", "#C4A8FF", "#FFC46B", "#9FD0F5"][i % 6] : CLOUD_COLORS[i % CLOUD_COLORS.length], fontWeight: x.n === mx ? 800 : 600, lineHeight: 1.1 }}>{x.w}</span>)}
+          </div>
+        )}
+        {footer}
+      </div>
+    );
+  }
+  if (poll.kind === "stars") {
+    const avg = results?.avg || 0;
+    const dmax = Math.max(1, ...[1, 2, 3, 4, 5].map((n) => results?.dist?.[n] || 0));
+    return (
+      <div>
+        <div className="text-center">
+          <p style={{ color: fg, fontSize: fs(64), fontWeight: 800, lineHeight: 1 }}>{avg.toFixed(1)}<span style={{ color: muted, fontSize: fs(22), fontWeight: 600 }}> / 5</span></p>
+          <div className="flex justify-center gap-1.5 mt-3">{[1, 2, 3, 4, 5].map((n) => <Star key={n} size={fs(30)} color={C.amber} fill={avg >= n - 0.25 ? C.amber : "none"} />)}</div>
+        </div>
+        <div style={{ gap: fs(8) }} className="flex flex-col mt-6">
+          {[5, 4, 3, 2, 1].map((n) => {
+            const c = results?.dist?.[n] || 0;
+            return (
+              <div key={n} className="flex items-center gap-3">
+                <span style={{ color: fg, fontSize: fs(15), width: fs(34) }}>{n} ★</span>
+                <div style={{ background: track, height: fs(14), borderRadius: 99 }} className="flex-1 overflow-hidden"><div style={{ width: `${(c / dmax) * 100}%`, background: C.amber, height: "100%", borderRadius: 99, transition: "width .6s ease" }} /></div>
+                <span style={{ color: muted, fontSize: fs(14), width: fs(34) }} className="text-right">{c}</span>
+              </div>
+            );
+          })}
+        </div>
+        {footer}
+      </div>
+    );
+  }
+  const up = results?.up || 0, down = results?.down || 0;
+  return (
+    <div>
+      <div className="grid grid-cols-2 gap-6 text-center">
+        <div style={{ background: C.green + (dark ? "33" : "14"), borderRadius: 24 }} className="py-8"><p style={{ fontSize: fs(48) }}>👍</p><p style={{ color: fg, fontSize: fs(56), fontWeight: 800, lineHeight: 1.1 }}>{up}</p><p style={{ color: muted, fontSize: fs(14) }}>{total ? Math.round((up / total) * 100) : 0}%</p></div>
+        <div style={{ background: "#C0342C" + (dark ? "33" : "14"), borderRadius: 24 }} className="py-8"><p style={{ fontSize: fs(48) }}>👎</p><p style={{ color: fg, fontSize: fs(56), fontWeight: 800, lineHeight: 1.1 }}>{down}</p><p style={{ color: muted, fontSize: fs(14) }}>{total ? Math.round((down / total) * 100) : 0}%</p></div>
+      </div>
+      {footer}
+    </div>
+  );
+}
+
+function PollPresent({ poll, results, label, onClose, onToggleStatus, busy }) {
+  const { eventConfig } = useContent();
+  useEffect(() => {
+    const h = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [onClose]);
+  const open = poll.status === "open";
+  return (
+    <div className="fixed inset-0 z-[90] flex flex-col" style={{ background: "linear-gradient(160deg,#0A1D37 0%,#0B3A6B 100%)", fontFamily: APP_FONT }}>
+      <div className="flex items-center justify-between px-12 pt-8">
+        <div>
+          <p style={{ color: "#8FB4E3" }} className="text-[14px] font-bold uppercase tracking-[0.16em]">RIB Uplift 2027 · Live poll</p>
+          <p style={{ color: "#9FB3CF" }} className="text-[14px] mt-1">{label}</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <span style={{ background: open ? C.green : "#4B5B73" }} className="text-white text-[12px] font-bold rounded-full px-3 py-1.5 uppercase tracking-wide flex items-center gap-2">{open && <span className="inline-block w-2 h-2 rounded-full bg-white animate-pulse" />}{open ? "Voting open" : poll.status === "closed" ? "Voting closed" : "Draft"}</span>
+          <button onClick={onToggleStatus} disabled={busy} style={{ borderColor: "rgba(255,255,255,0.4)" }} className="border text-white rounded-lg px-4 py-2 text-[13px] font-semibold disabled:opacity-50">{open ? "Close voting" : poll.status === "closed" ? "Reopen voting" : "Open voting"}</button>
+          <button onClick={onClose} style={{ borderColor: "rgba(255,255,255,0.4)" }} className="border text-white rounded-lg px-4 py-2 text-[13px] font-semibold flex items-center gap-1.5"><X size={15} /> Exit (Esc)</button>
+        </div>
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto flex flex-col items-center px-12 py-8">
+        <div className="w-full max-w-[1100px] my-auto">
+          <h1 className="text-white text-center font-extrabold mb-10" style={{ fontSize: "clamp(30px,4.2vw,60px)", lineHeight: 1.15 }}>{poll.question}</h1>
+          <BigResults poll={poll} results={results} dark scale={1.6} />
+        </div>
+      </div>
+      <p style={{ color: "#8FB4E3" }} className="text-center text-[16px] pb-8">Take part in the RIB Uplift app → <span className="text-white font-bold">Live</span>{eventConfig.hotelName ? "" : ""}</p>
+    </div>
+  );
+}
+
+function PollStage({ poll, sessions, days, onEdit, onDeleted }) {
+  const [responses, setResponses] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [presenting, setPresenting] = useState(false);
+  useEffect(() => api.subscribePollResponses(poll.id, setResponses), [poll.id]);
+  const results = useMemo(() => aggregatePoll(poll, responses), [poll, responses]);
+  const act = async (fn) => { setBusy(true); try { await fn(); } catch { alert("That didn't go through — check your connection."); } setBusy(false); };
+  const open = () => act(() => api.setPollStatus(poll.id, "open"));
+  const close = () => act(() => api.setPollStatus(poll.id, "closed", poll.resultsMode === "hidden" ? undefined : results));
+  const toggle = poll.status === "open" ? close : open;
+  const remove = () => { if (window.confirm("Delete this poll and all its responses?")) act(async () => { await api.deletePoll(poll.id); onDeleted(); }); };
+  const statusColor = poll.status === "open" ? C.green : poll.status === "closed" ? C.slate : C.amber;
+  const label = sessionLabelFor(sessions, days, poll.sessionId);
+  const modeText = { live: "Attendees see results live", afterClose: "Attendees see results after you close the poll", hidden: "Results are hidden from attendees" }[poll.resultsMode] || "";
+  return (
+    <div className="flex-1 overflow-y-auto px-8 py-6">
+      <div style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl p-7 max-w-[900px]">
+        <div className="flex items-center gap-3 mb-3 flex-wrap">
+          <span style={{ background: statusColor + "18", color: statusColor }} className="text-[11px] font-bold rounded-full px-2.5 py-1 uppercase tracking-wide">{poll.status}</span>
+          <span style={{ color: C.slate }} className="text-[12.5px]">{POLL_KINDS.find((k) => k[0] === poll.kind)?.[1]} · {label}</span>
+          <div className="flex-1" />
+          <button onClick={() => setPresenting(true)} style={{ background: C.navy }} className={btnPrimary()}><Radio size={14} /> Present on screen</button>
+          {poll.status !== "open" && <button onClick={open} disabled={busy} style={{ background: C.green }} className={btnPrimary()}>{poll.status === "closed" ? "Reopen" : "Open poll"}</button>}
+          {poll.status === "open" && <button onClick={close} disabled={busy} style={{ background: C.amber }} className={btnPrimary()}>Close poll</button>}
+          {poll.status !== "open" && <button onClick={onEdit} title="Edit" style={{ borderColor: C.cloud }} className="border rounded-lg p-2"><Edit3 size={15} color={C.slate} /></button>}
+          {poll.status !== "open" && <button onClick={remove} title="Delete" style={{ borderColor: C.cloud }} className="border rounded-lg p-2"><Trash2 size={15} color="#C0342C" /></button>}
+        </div>
+        <h2 style={{ color: C.navy }} className="font-bold text-[24px] leading-snug mb-1">{poll.question}</h2>
+        <p style={{ color: C.slate }} className="text-[12.5px] mb-6">{modeText}</p>
+        <BigResults poll={poll} results={results} scale={1.1} />
+      </div>
+      {presenting && <PollPresent poll={poll} results={results} label={label} onClose={() => setPresenting(false)} onToggleStatus={toggle} busy={busy} />}
+    </div>
+  );
+}
+
+function ConsolePolls({ user, polls }) {
+  const { sessions, days } = useContent();
+  const [editing, setEditing] = useState(undefined);
+  const [selectedId, setSelectedId] = useState(null);
+  const list = polls || [];
+  const selected = list.find((p) => p.id === selectedId) || list.find((p) => p.status === "open") || list[0] || null;
+  const groups = {};
+  list.forEach((p) => { (groups[p.sessionId] = groups[p.sessionId] || []).push(p); });
+  const order = Object.keys(groups).sort((x, y) => (x === EVENT_SESSION_ID ? -1 : y === EVENT_SESSION_ID ? 1 : sessionLabelFor(sessions, days, x).localeCompare(sessionLabelFor(sessions, days, y))));
+  const dot = (s) => (s === "open" ? C.green : s === "closed" ? C.slate : C.amber);
+  return (
+    <>
+      <PageHeader title="Live polls" subtitle="Run polls in sessions and show the results on the big screen.">
+        <button onClick={() => setEditing(null)} style={{ background: C.blue }} className={btnPrimary()}><Plus size={14} /> New poll</button>
+      </PageHeader>
+      <div className="flex-1 min-h-0 flex" style={{ background: C.bg }}>
+        <div style={{ borderColor: C.cloud, width: 380 }} className="border-r bg-white overflow-y-auto flex-shrink-0 px-4 py-4">
+          {polls === null && <p style={{ color: C.slate }} className="text-[13px] text-center py-6">Loading…</p>}
+          {polls && list.length === 0 && <p style={{ color: C.slate }} className="text-[13px] text-center py-8 px-4">No polls yet. Create one, then open it when you are ready for attendees to answer.</p>}
+          {order.map((sid) => (
+            <div key={sid} className="mb-5">
+              <p style={{ color: C.slate }} className="text-[10.5px] font-bold uppercase tracking-wide mb-1.5 px-1">{sessionLabelFor(sessions, days, sid)}</p>
+              <div className="space-y-1.5">
+                {groups[sid].sort((x, y) => (x.createdAtMs || 0) - (y.createdAtMs || 0)).map((p) => {
+                  const Icon = POLL_KIND_ICON[p.kind] || BarChart3; const on = selected && selected.id === p.id;
+                  return (
+                    <button key={p.id} onClick={() => setSelectedId(p.id)} style={{ borderColor: on ? C.blue : C.cloud, background: on ? C.blue + "0D" : C.white }} className="w-full border rounded-xl px-3 py-2.5 text-left flex items-start gap-2.5">
+                      <Icon size={15} color={C.blue} className="mt-0.5 flex-shrink-0" />
+                      <span style={{ color: C.navy }} className="text-[13px] font-semibold flex-1 line-clamp-2">{p.question}</span>
+                      <span title={p.status} style={{ background: dot(p.status) }} className="w-2.5 h-2.5 rounded-full mt-1.5 flex-shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+        {selected
+          ? <PollStage key={selected.id} poll={selected} sessions={sessions} days={days} onEdit={() => setEditing(selected)} onDeleted={() => setSelectedId(null)} />
+          : <div className="flex-1 flex items-center justify-center"><p style={{ color: C.slate }} className="text-[13px]">Select or create a poll.</p></div>}
+      </div>
+      {editing !== undefined && <PollForm poll={editing} sessions={sessions} days={days} user={user} onClose={() => setEditing(undefined)} />}
+    </>
+  );
+}
+
+function ConsoleAnnouncements({ user, announcements, refresh }) {
+  const [text, setText] = useState("");
+  const [title, setTitle] = useState("");
+  const [posting, setPosting] = useState(false);
+  const [confirmId, setConfirmId] = useState(null);
+  const post = async () => {
+    if (!title.trim() || !text.trim()) return;
+    setPosting(true);
+    try { await api.postAnnouncement({ title: title.trim(), body: text.trim(), author: user.name }); setTitle(""); setText(""); await refresh(); } catch {}
+    setPosting(false);
+  };
+  const remove = async (id) => { try { await api.deleteAnnouncement(id); await refresh(); } catch {} setConfirmId(null); };
+  const when = (ts) => { const d = new Date(ts); return `${fmtDate(d.toISOString().slice(0, 10), "short")} · ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`; };
+  return (
+    <>
+      <PageHeader title="Announcements" subtitle="Posted to the Home screen of every attendee." />
+      <div className="flex-1 min-h-0 flex" style={{ background: C.bg }}>
+        <div className="flex-1 min-w-0 overflow-y-auto px-8 py-6">
+          <div style={{ borderColor: C.blue }} className="bg-white border-2 rounded-2xl p-5 max-w-[720px]">
+            <p style={{ color: C.blue }} className="text-[11px] font-bold uppercase tracking-wide mb-3">New announcement</p>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" style={{ borderColor: C.cloud }} className="w-full border rounded-lg px-3 py-2.5 text-[14px] mb-3 outline-none" />
+            <RichEditor value={text} onChange={setText} rows={10} placeholder="Message — select text, then use B, I or a color. Leave a blank line between paragraphs." />
+            <button onClick={post} disabled={posting || !title.trim() || !text.trim()} style={{ background: C.blue }} className={btnPrimary("mt-1")}>{posting ? "Posting…" : "Post announcement"}</button>
+          </div>
+        </div>
+        <div style={{ borderColor: C.cloud, width: 460 }} className="border-l bg-white overflow-y-auto flex-shrink-0 px-6 py-6">
+          <p style={{ color: C.slate }} className="text-[11px] font-bold uppercase tracking-wide mb-3">Posted ({announcements.length})</p>
+          {announcements.length === 0 && <p style={{ color: C.slate }} className="text-[13px]">No announcements yet.</p>}
+          <div className="space-y-3">
+            {announcements.map((n) => (
+              <div key={n.id} style={{ borderColor: confirmId === n.id ? "#C0342C" : C.cloud }} className="border rounded-xl p-4">
+                <div className="flex items-center gap-2 mb-1">
+                  <p style={{ color: C.slate }} className="text-[11.5px]">{n.author} · {when(n.timestamp)}</p>
+                  {confirmId !== n.id && <button onClick={() => setConfirmId(n.id)} className="ml-auto"><Trash2 size={14} color="#C0342C" /></button>}
+                </div>
+                <p style={{ color: C.navy }} className="font-bold text-[14px]">{n.title}</p>
+                <RichText text={n.body} style={{ color: C.slate }} className="text-[13px] mt-1 leading-relaxed" />
+                {confirmId === n.id && (
+                  <div className="mt-3 flex items-center justify-between">
+                    <span style={{ color: "#C0342C" }} className="text-[12px] font-medium">Delete this announcement?</span>
+                    <span className="flex gap-2"><button onClick={() => setConfirmId(null)} style={{ color: C.slate }} className="text-[12px] font-semibold px-2">Cancel</button><button onClick={() => remove(n.id)} style={{ background: "#C0342C" }} className="text-white text-[12px] font-semibold rounded-lg px-3 py-1.5">Delete</button></span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function ConsoleMessages({ user }) {
+  const [thread, setThread] = useState(null);
+  return (
+    <div className="flex-1 min-h-0 flex" style={{ background: C.bg }}>
+      <div style={{ borderColor: C.cloud, width: 380 }} className="border-r bg-white flex flex-col min-h-0 flex-shrink-0">
+        <OrganizerInboxView user={user} onOpenThread={(email, name) => setThread({ email, name })} />
+      </div>
+      <div className="flex-1 min-w-0 flex flex-col min-h-0 bg-white">
+        {thread
+          ? <MessageThread key={thread.email} user={user} threadEmail={thread.email} threadTitle={thread.name} />
+          : <div className="flex-1 flex items-center justify-center"><p style={{ color: C.slate }} className="text-[13px]">Select a conversation to reply.</p></div>}
+      </div>
+    </div>
+  );
+}
+
+function AdminConsole({ user, announcements, refreshAnnouncements, onSwitchToApp, onLogout, onSelfChange }) {
+  const [sec, setSec] = useState("overview");
+  const [polls, setPolls] = useState(null);
+  useEffect(() => api.subscribeAllPolls(setPolls), []);
+  const openPollCount = (polls || []).filter((p) => p.status === "open").length;
+  const items = [
+    { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "agenda", label: "Agenda", icon: CalendarDays },
+    { id: "speakers", label: "Speakers", icon: Mic2 },
+    { id: "attendees", label: "Attendees & Groups", icon: Users },
+    { id: "venue", label: "Venue & Guide", icon: MapPin },
+    { id: "polls", label: "Live polls", icon: BarChart3 },
+    { id: "announcements", label: "Announcements", icon: Megaphone },
+    { id: "messages", label: "Messages", icon: MessageCircle },
+  ];
+  const title = items.find((i) => i.id === sec)?.label;
+  return (
+    <DrawerCtx.Provider value={true}>
+      <div className="fixed inset-0 flex" style={{ background: C.bg, fontFamily: APP_FONT }}>
+        <aside style={{ background: C.navy, width: 252 }} className="flex-shrink-0 flex flex-col">
+          <div className="px-5 pt-6 pb-5">
+            <p className="text-white font-bold text-[17px] leading-tight">RIB Uplift</p>
+            <p style={{ color: "#8FB4E3" }} className="text-[11px] font-semibold uppercase tracking-[0.14em] mt-1">Admin console</p>
+          </div>
+          <nav className="flex-1 overflow-y-auto px-3 space-y-0.5">
+            {items.map((it) => {
+              const Icon = it.icon; const active = sec === it.id;
+              return (
+                <button key={it.id} onClick={() => setSec(it.id)} style={{ background: active ? "rgba(255,255,255,0.12)" : "transparent", color: active ? "#fff" : "#B9C4D6" }} className="w-full flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13.5px] font-semibold text-left hover:bg-white/10">
+                  <Icon size={17} />{it.label}
+                </button>
+              );
+            })}
+          </nav>
+          <div style={{ borderColor: "rgba(255,255,255,0.12)" }} className="border-t px-4 py-4 space-y-2">
+            <button onClick={onSwitchToApp} style={{ borderColor: "rgba(255,255,255,0.3)" }} className="w-full border rounded-lg px-3 py-2 text-white text-[12.5px] font-semibold flex items-center justify-center gap-2"><Smartphone size={14} /> View as attendee</button>
+            <div className="flex items-center justify-between gap-2">
+              <p style={{ color: "#B9C4D6" }} className="text-[12px] truncate">{user.name}</p>
+              <button onClick={onLogout} style={{ color: "#B9C4D6" }} className="text-[12px] font-semibold flex items-center gap-1 flex-shrink-0"><LogOut size={13} /> Sign out</button>
+            </div>
+          </div>
+        </aside>
+        <main className="flex-1 min-w-0 flex flex-col relative">
+          {sec === "overview" && <><PageHeader title={`Welcome, ${(user.name || "").split(" ")[0] || "organizer"}`} subtitle="Here is where the event stands." /><ConsoleOverview user={user} setSec={setSec} openPollCount={openPollCount} announcements={announcements} /></>}
+          {sec === "agenda" && <ConsoleAgenda />}
+          {sec === "speakers" && <ConsoleSpeakers />}
+          {sec === "attendees" && <ConsoleAttendees me={user} onSelfChange={onSelfChange} />}
+          {sec === "venue" && <><PageHeader title="Venue & Guide" subtitle="Hotel details, welcome note, floor plans and location cards." /><VenueBuilderView user={user} wide /></>}
+          {sec === "polls" && <ConsolePolls user={user} polls={polls} />}
+          {sec === "announcements" && <ConsoleAnnouncements user={user} announcements={announcements} refresh={refreshAnnouncements} />}
+          {sec === "messages" && <><PageHeader title="Messages" subtitle="Conversations with attendees" /><ConsoleMessages user={user} /></>}
+          {(polls || []).filter((p) => p.status === "open").map((p) => <PollPublisher key={p.id} poll={p} />)}
+        </main>
+      </div>
+    </DrawerCtx.Provider>
+  );
+}
+
+/* ---------------------------------------------------------------------- */
 /*  ROOT APP                                                                */
 /* ---------------------------------------------------------------------- */
 export default function App() {
@@ -2753,6 +3416,8 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
   const [view, setView] = useState("home");
+  const isDesktop = useIsDesktop();
+  const [consoleMode, setConsoleMode] = useState(true);
   const [itinerary, setItinerary] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [selectedSession, setSelectedSession] = useState(null);
@@ -2941,10 +3606,15 @@ export default function App() {
     return <div style={{ background: C.navy, paddingTop: "env(safe-area-inset-top)" }} className="w-full h-dvh flex items-center justify-center"><p style={{ color: C.white }} className="text-[13px]">Loading…</p></div>;
   }
 
+  const showConsole = !!(user && user.isOrganizer && isDesktop && consoleMode);
+
   return (
     <div className="w-full min-h-dvh flex items-center justify-center bg-white sm:bg-[#DDE1E7]" style={{ fontFamily: APP_FONT }}>
       <style>{GLOBAL_CSS}</style>
-      <div className="fixed inset-0 sm:relative sm:inset-auto w-full sm:h-[90vh] sm:max-w-[420px] sm:max-h-[880px] flex flex-col overflow-hidden bg-white sm:rounded-[28px] sm:shadow-2xl">
+      {user && user.isOrganizer && isDesktop && !consoleMode && (
+        <button onClick={() => setConsoleMode(true)} style={{ background: C.navy }} className="fixed top-4 left-4 z-[70] text-white rounded-lg px-3.5 py-2 text-[13px] font-semibold flex items-center gap-2 shadow-lg"><LayoutDashboard size={14} /> Back to admin console</button>
+      )}
+      <div className={showConsole ? "fixed inset-0 w-full flex flex-col overflow-hidden bg-white" : "fixed inset-0 sm:relative sm:inset-auto w-full sm:h-[90vh] sm:max-w-[420px] sm:max-h-[880px] flex flex-col overflow-hidden bg-white sm:rounded-[28px] sm:shadow-2xl"}>
         {!authUser ? (
           <LoginScreen />
         ) : !user ? (
@@ -2954,6 +3624,9 @@ export default function App() {
         ) : (
           <ContentContext.Provider value={{ sessions, speakers, days, venueSpots, eventConfig, contentLoading }}>
           <NetContext.Provider value={netValue}>
+            {showConsole ? (
+              <AdminConsole user={user} announcements={announcements} refreshAnnouncements={loadAnnouncements} onSwitchToApp={() => setConsoleMode(false)} onLogout={handleLogout} onSelfChange={(v) => setUser((u) => ({ ...u, isOrganizer: v }))} />
+            ) : (<>
             {view === "home" && <HomeView user={user} announcements={announcements} setView={setView} openSession={openSession} itinerary={effectiveItinerary} goNetwork={goNetwork} openPolls={openPolls} goLivePoll={goLivePoll} />}
             {view === "agenda" && <AgendaView itinerary={effectiveItinerary} toggleSave={toggleSave} openSession={openSession} lockedIds={assignedSessionIds} />}
             {view === "itinerary" && <ItineraryView itinerary={effectiveItinerary} toggleSave={toggleSave} openSession={openSession} lockedIds={assignedSessionIds} />}
@@ -2998,6 +3671,7 @@ export default function App() {
                 <ChevronRight size={16} color="#B9C4D6" />
               </button>
             )}
+            </>)}
           </NetContext.Provider>
           </ContentContext.Provider>
         )}
