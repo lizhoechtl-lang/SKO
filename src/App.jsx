@@ -2619,7 +2619,12 @@ function AttendeeEditSheet({ attendee, allGroups, sessions, onClose, onSaved, on
     try {
       await api.updateAttendee(attendee.email, { name: form.name.trim(), company: form.company.trim(), title: form.title.trim(), linkedin: ensureUrl(form.linkedin), groups: form.groups });
       onSaved();
-    } catch { setError("Couldn't save — try again."); setSaving(false); }
+    } catch (e) {
+      const why = typeof api.updateAttendee !== "function" ? "the updateAttendee function is missing from src/api.js (paste attendee_edit_functions.js into it)"
+        : (e && e.code === "permission-denied") ? "permission denied - publish the latest firestore.rules and make sure you are an organizer"
+        : (e && (e.code || e.message)) || "unknown error";
+      setError(`Couldn't save: ${why}`); setSaving(false);
+    }
   };
 
   return (
@@ -3018,7 +3023,7 @@ function ConsoleAttendees({ me, onSelfChange }) {
     if (!window.confirm(`Remove ${people.length} attendee${people.length > 1 ? "s" : ""} from the event?\n\n${names}${orgs ? `\n\n${orgs} of them ${orgs > 1 ? "are organizers" : "is an organizer"}.` : ""}\n\nThey will disappear from the directory and will no longer be able to use the app. To add them back later, re-import them from the CSV.`)) return;
     setBusy(true);
     try { await api.removeAttendees(emails); setSelected((s) => s.filter((e) => !emails.includes(e))); setEditing(null); await load(); }
-    catch { alert("That didn't go through — check your connection and that the latest firestore.rules are published."); }
+    catch (e) { alert(typeof api.removeAttendees !== "function" ? "Deleting needs attendee_remove_functions.js pasted into src/api.js." : (e && e.code === "permission-denied") ? "Permission denied - publish the latest firestore.rules." : `That didn't go through: ${(e && (e.code || e.message)) || "unknown error"}`); }
     setBusy(false);
   };
   const exportCsv = () => {

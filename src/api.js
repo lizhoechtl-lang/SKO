@@ -516,3 +516,19 @@ export async function removeAttendees(emails) {
     deleteDoc(doc(db, "allowedAttendees", e)),
   ]));
 }
+/* ADD TO THE END OF src/api.js (updateDoc, doc, arrayUnion, arrayRemove are already imported). */
+
+// Organizer: edit an attendee's profile fields and/or groups.
+export async function updateAttendee(email, patch) {
+  await updateDoc(doc(db, "attendees", email), patch);
+}
+
+// Organizer: add one group to many attendees at once.
+export async function addGroupToAttendees(emails, group) {
+  await Promise.all(emails.map((e) => updateDoc(doc(db, "attendees", e), { groups: arrayUnion(group) })));
+}
+
+// Organizer: remove one group from many attendees at once.
+export async function removeGroupFromAttendees(emails, group) {
+  await Promise.all(emails.map((e) => updateDoc(doc(db, "attendees", e), { groups: arrayRemove(group) })));
+}
