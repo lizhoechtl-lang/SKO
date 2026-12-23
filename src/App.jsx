@@ -3,7 +3,7 @@ import {
   Home, CalendarDays, Users, Radio, MoreHorizontal, MapPin, Clock, Heart,
   ChevronRight, ChevronLeft, Search, Bell, LogOut, Send, ThumbsUp,
   BarChart3, Plus, Check, Mic2, Coffee, Ship, PartyPopper, Mail,
-  ArrowRight, Sparkles, Building2, Star, Briefcase, Navigation, Shield, Lock, Trash2, MessageCircle, X, Edit3, Tag, ZoomIn, ZoomOut, Layers, ThumbsDown, Cloud
+  ArrowRight, Sparkles, Building2, Star, Briefcase, Navigation, Shield, Lock, Trash2, MessageCircle, X, Edit3, Tag, ZoomIn, ZoomOut, Layers, ThumbsDown, Cloud, ExternalLink, BookOpen, Globe
 } from "lucide-react";
 import { signInWithPassword, getCurrentUser, onAuthChange, signOut } from "./firebaseClient";
 import * as api from "./api";
@@ -63,6 +63,87 @@ function findSpeaker(speakers, id) {
 
 function dayInfo(days, n) {
   return days.find((d) => d.day === n) || { day: n, label: `Day ${n}`, date: "", sub: "" };
+}
+
+// Friendly dates: "2027-01-25" -> "Mon 25th Jan 2027" (full) or "Mon 25 Jan" (short).
+function ordinal(n) {
+  const j = n % 10, k = n % 100;
+  if (j === 1 && k !== 11) return `${n}st`;
+  if (j === 2 && k !== 12) return `${n}nd`;
+  if (j === 3 && k !== 13) return `${n}rd`;
+  return `${n}th`;
+}
+function fmtDate(iso, style = "full") {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+  if (!m) return iso || "";
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  const wd = d.toLocaleDateString("en-GB", { weekday: "short", timeZone: "UTC" });
+  const mo = d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" });
+  return style === "short" ? `${wd} ${+m[3]} ${mo}` : `${wd} ${ordinal(+m[3])} ${mo} ${m[1]}`;
+}
+const dayDate = (days, n, style = "full") => fmtDate(dayInfo(days, n).date, style);
+// Adds https:// when someone pastes "linkedin.com/in/…" or "www.site.com".
+function ensureUrl(u) {
+  const t = (u || "").trim();
+  if (!t) return "";
+  return /^(https?:\/\/|mailto:|\/)/i.test(t) ? t : `https://${t}`;
+}
+
+function LinkedInBadge({ size = 16 }) {
+  return <span style={{ width: size, height: size, background: "#0A66C2", borderRadius: 3, color: "#fff", fontSize: Math.round(size * 0.62), fontWeight: 800, lineHeight: `${size}px`, fontFamily: "Arial, sans-serif" }} className="inline-block text-center flex-shrink-0">in</span>;
+}
+function LinkedInLink({ url, label = "LinkedIn", pill }) {
+  const href = ensureUrl(url);
+  if (!href) return null;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
+      style={pill ? { borderColor: "#0A66C2", color: "#0A66C2" } : { color: "#0A66C2" }}
+      className={pill ? "inline-flex items-center gap-1.5 border rounded-full px-3 py-1.5 text-[12px] font-semibold" : "inline-flex items-center gap-1 text-[11.5px] font-semibold"}>
+      <LinkedInBadge size={pill ? 16 : 13} />{label}
+    </a>
+  );
+}
+function LinkButton({ url, label = "Visit website", style }) {
+  const href = ensureUrl(url);
+  if (!href) return null;
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} style={style || { borderColor: C.blue, color: C.blue }} className="inline-flex items-center gap-1.5 border rounded-lg px-3 py-1.5 text-[12px] font-semibold">
+      <ExternalLink size={13} />{label}
+    </a>
+  );
+}
+// Image upload that shrinks the picture and stores it inside the record (no separate file hosting needed).
+function ImageField({ value, onChange }) {
+  const ref = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const pick = (file) => {
+    if (!file) return;
+    setBusy(true); setErr("");
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => {
+      const sc = Math.min(1, 800 / im.width);
+      const cv = document.createElement("canvas");
+      cv.width = Math.round(im.width * sc); cv.height = Math.round(im.height * sc);
+      cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
+      onChange(cv.toDataURL("image/jpeg", 0.75));
+      URL.revokeObjectURL(url); setBusy(false);
+    };
+    im.onerror = () => { setErr("That file couldn't be read as an image."); setBusy(false); };
+    im.src = url;
+  };
+  return (
+    <div>
+      {value && <img src={value} alt="" className="w-full rounded-xl mb-2 object-cover" style={{ maxHeight: 160 }} />}
+      <input ref={ref} type="file" accept="image/*" className="hidden" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={() => ref.current && ref.current.click()} disabled={busy} style={{ borderColor: C.cloud, color: C.blue }} className="border rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-50">{busy ? "Processing…" : value ? "Replace image" : "Upload image"}</button>
+        {value && <button type="button" onClick={() => onChange("")} style={{ color: "#C0342C" }} className="text-[12px] font-semibold">Remove</button>}
+      </div>
+      {err && <p style={{ color: "#C0342C" }} className="text-[11.5px] mt-1.5">{err}</p>}
+    </div>
+  );
 }
 
 // Icon options for venue spots — the builder form picks from these by key
@@ -256,7 +337,7 @@ function BottomNav({ view, setView }) {
   return (
     <div style={{ borderColor: C.cloud, paddingBottom: "env(safe-area-inset-bottom)" }} className="flex-shrink-0 border-t bg-white flex items-stretch">
       {items.map((it) => {
-        const active = view === it.id || (it.id === "more" && ["speakers","network","venue","announcements","profile","allowlist","organizers","groups","messages","inbox","chats","agendaBuilder","speakerBuilder","venueBuilder","pollBuilder"].includes(view));
+        const active = view === it.id || (it.id === "more" && ["speakers","network","venue","announcements","profile","allowlist","organizers","groups","guide","messages","inbox","chats","agendaBuilder","speakerBuilder","venueBuilder","pollBuilder"].includes(view));
         const Icon = it.icon;
         return (
           <button key={it.id} onClick={() => setView(it.id)} className="flex-1 flex flex-col items-center justify-center gap-1 py-2.5">
@@ -347,7 +428,7 @@ function HomeView({ user, announcements, setView, openSession, itinerary, goNetw
             <div className="flex items-center gap-2 mb-2"><TrackTag track={nextSession.track} />{itinerary.includes(nextSession.id) && <Heart size={13} color={C.blue} fill={C.blue} />}</div>
             <p style={{ color: C.navy }} className="font-bold text-[14px] leading-snug">{nextSession.title}</p>
             <div style={{ color: C.slate }} className="flex items-center gap-3 text-[12px] mt-2">
-              <span className="flex items-center gap-1"><Clock size={12} />{nextSession.start} · {dayInfo(days, nextSession.day).date}</span>
+              <span className="flex items-center gap-1"><Clock size={12} />{nextSession.start} · {dayDate(days, nextSession.day, "short")}</span>
               <span className="flex items-center gap-1"><MapPin size={12} />{nextSession.room}</span>
             </div>
           </button>
@@ -355,7 +436,12 @@ function HomeView({ user, announcements, setView, openSession, itinerary, goNetw
       )}
       <div className="px-5 mt-6 pb-8">
         <Eyebrow color={C.slate}>Explore</Eyebrow>
-        <div className="grid grid-cols-2 gap-3 mt-2">
+        <button onClick={() => setView("guide")} style={{ background: C.blue }} className="w-full mt-2 rounded-2xl px-4 py-3.5 text-left flex items-center gap-3 text-white shadow-sm">
+          <BookOpen size={20} className="flex-shrink-0" />
+          <div className="min-w-0"><p className="font-semibold text-[14px]">Everything you need to know</p><p className="text-[11.5px]" style={{ opacity: 0.85 }}>Hotel, agenda, speakers and how to use this app</p></div>
+          <ChevronRight size={16} className="ml-auto flex-shrink-0" />
+        </button>
+        <div className="grid grid-cols-2 gap-3 mt-3">
           {[{ id: "speakers", label: "Speakers", icon: Mic2 }, { id: "network", label: "Network", icon: Users }, { id: "venue", label: "Venue & Map", icon: MapPin }, { id: "agenda", label: "Full Agenda", icon: CalendarDays }].map((c) => {
             const Icon = c.icon;
             return <button key={c.id} onClick={() => setView(c.id)} style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl p-4 text-left"><Icon size={18} color={C.blue} /><p style={{ color: C.navy }} className="font-semibold text-[13px] mt-2.5">{c.label}</p></button>;
@@ -407,7 +493,7 @@ function AgendaView({ itinerary, toggleSave, openSession, lockedIds = [] }) {
         {days.map((d) => (
           <button key={d.day} onClick={() => setDay(d.day)} style={{ background: activeDay === d.day ? C.blue : C.bg, color: activeDay === d.day ? C.white : C.navy, borderColor: activeDay===d.day?C.blue:C.cloud }} className="border rounded-xl px-3 py-2 flex-shrink-0 text-center min-w-[64px]">
             <p className="text-[10px] font-bold uppercase" style={{ opacity: 0.85 }}>{d.label}</p>
-            <p className="text-[11px] font-semibold">{(d.date || "").split(", ")[1] || d.date}</p>
+            <p className="text-[11px] font-semibold">{fmtDate(d.date, "short")}</p>
           </button>
         ))}
       </div>
@@ -415,7 +501,10 @@ function AgendaView({ itinerary, toggleSave, openSession, lockedIds = [] }) {
         {TRACKS.map((t) => <button key={t} onClick={() => setTrack(t)} style={{ background: track === t ? C.navy : C.white, color: track === t ? C.white : C.slate, borderColor: C.cloud }} className="border rounded-full px-3 py-1.5 text-[11.5px] font-semibold flex-shrink-0 whitespace-nowrap">{t}</button>)}
       </div>
       <div className="flex-1 overflow-y-auto px-4 pb-6 pt-1 space-y-2.5" style={{ background: C.bg }}>
-        {activeDayInfo.sub && <p style={{ color: C.slate }} className="text-[11px] font-semibold uppercase tracking-wide pt-2 pb-1">{activeDayInfo.sub}</p>}
+        <div className="pt-2 pb-1">
+          <p style={{ color: C.navy }} className="text-[14px] font-bold">{activeDayInfo.label} – {fmtDate(activeDayInfo.date)}</p>
+          {activeDayInfo.sub && <p style={{ color: C.slate }} className="text-[11px] font-semibold uppercase tracking-wide mt-0.5">{activeDayInfo.sub}</p>}
+        </div>
         {sessions.length === 0 && <p style={{ color: C.slate }} className="text-[13px] text-center pt-10">No sessions match this filter.</p>}
         {sessions.map((s) => <SessionCard key={s.id} s={s} saved={itinerary.includes(s.id)} onToggleSave={toggleSave} onOpen={openSession} locked={lockedIds.includes(s.id)} />)}
       </div>
@@ -423,18 +512,19 @@ function AgendaView({ itinerary, toggleSave, openSession, lockedIds = [] }) {
   );
 }
 function SessionDetail({ session, itinerary, toggleSave, onClose, onOpenSpeaker, goLive, locked }) {
-  const { speakers, days } = useContent();
+  const { speakers, days, eventConfig } = useContent();
   if (!session) return null;
   const saved = itinerary.includes(session.id);
   return (
     <div className="absolute inset-0 bg-white flex flex-col z-20">
       <AppBar title="Session" onBack={onClose} />
       <div className="flex-1 overflow-y-auto px-5 py-5">
+        {session.image && <img src={session.image} alt="" className="w-full rounded-2xl mb-4 object-cover" style={{ maxHeight: 200 }} />}
         <TrackTag track={session.track} size="md" />
         <h1 style={{ color: C.navy }} className="font-bold text-[20px] leading-snug mt-3">{session.title}</h1>
         <div style={{ color: C.slate }} className="flex flex-col gap-1.5 mt-3 text-[13px]">
-          <span className="flex items-center gap-2"><Clock size={14} />{dayInfo(days, session.day).date} · {session.start}–{session.end} (Istanbul time)</span>
-          <span className="flex items-center gap-2"><MapPin size={14} />{session.room}, Istanbul Congress Center</span>
+          <span className="flex items-center gap-2"><Clock size={14} />{dayDate(days, session.day)} · {session.start}–{session.end} (Istanbul time)</span>
+          <span className="flex items-center gap-2"><MapPin size={14} />{[session.room, eventConfig.hotelName].filter(Boolean).join(", ")}</span>
         </div>
         {locked ? (
           <div style={{ background: C.amber + "15", color: C.amber }} className="mt-4 rounded-xl py-2.5 px-4 font-semibold text-[13px] flex items-center gap-2">
@@ -445,7 +535,8 @@ function SessionDetail({ session, itinerary, toggleSave, onClose, onOpenSpeaker,
             <Heart size={15} fill={saved ? C.white : "none"} /> {saved ? "Saved to My Agenda" : "Add to My Agenda"}
           </button>
         )}
-        <p style={{ color: C.navy }} className="text-[14px] leading-relaxed mt-5">{session.desc}</p>
+        {session.desc ? <p style={{ color: C.navy, whiteSpace: "pre-line" }} className="text-[14px] leading-relaxed mt-5">{session.desc}</p> : null}
+        {session.link && <div className="mt-4"><LinkButton url={session.link} label={session.linkLabel || "Visit website"} /></div>}
         {session.speakers.length > 0 && (
           <div className="mt-6">
             <Eyebrow color={C.slate}>Speakers</Eyebrow>
@@ -486,13 +577,14 @@ function SpeakerDetail({ sp, onClose, onOpenSession }) {
           <Avatar photo={sp.photo} initials={sp.initials} color={sp.color} size={58} />
           <div><p style={{ color: C.navy }} className="font-bold text-[17px] leading-tight">{sp.name}</p><p style={{ color: C.slate }} className="text-[13px] mt-0.5">{sp.title}</p><p style={{ color: C.slate }} className="text-[13px] flex items-center gap-1"><Building2 size={12} />{sp.company}</p></div>
         </div>
+        {sp.linkedin && <div className="mt-4"><LinkedInLink url={sp.linkedin} label="View on LinkedIn" pill /></div>}
         <RichText text={sp.bio} style={{ color: C.navy }} className="text-[14px] leading-relaxed mt-5" />
         <div className="mt-6">
           <Eyebrow color={C.slate}>Sessions</Eyebrow>
           <div className="mt-3 space-y-2.5">
             {theirSessions.map((s) => (
               <button key={s.id} onClick={() => onOpenSession(s)} style={{ borderColor: C.cloud }} className="w-full border rounded-xl p-3 text-left">
-                <TrackTag track={s.track} /><p style={{ color: C.navy }} className="font-semibold text-[13.5px] mt-1.5">{s.title}</p><p style={{ color: C.slate }} className="text-[11.5px] mt-1">{dayInfo(days, s.day).date} · {s.start}</p>
+                <TrackTag track={s.track} /><p style={{ color: C.navy }} className="font-semibold text-[13.5px] mt-1.5">{s.title}</p><p style={{ color: C.slate }} className="text-[11.5px] mt-1">{dayDate(days, s.day)} · {s.start}</p>
               </button>
             ))}
           </div>
@@ -526,7 +618,7 @@ function ItineraryView({ itinerary, toggleSave, openSession, lockedIds = [] }) {
         ) : (
           Object.keys(byDay).sort().map((d) => (
             <div key={d} className="mb-5">
-              <Eyebrow color={C.slate}>{dayInfo(days, Number(d)).label} · {dayInfo(days, Number(d)).date}</Eyebrow>
+              <Eyebrow color={C.slate}>{dayInfo(days, Number(d)).label} – {dayDate(days, Number(d))}</Eyebrow>
               <div className="mt-2 space-y-2.5">{byDay[d].map((s) => <SessionCard key={s.id} s={s} saved={true} onToggleSave={toggleSave} onOpen={openSession} locked={lockedIds.includes(s.id)} />)}</div>
             </div>
           ))
@@ -904,6 +996,7 @@ function PersonRow({ p, right, sub, children }) {
         <div className="min-w-0 flex-1">
           <p style={{ color: C.navy }} className="font-semibold text-[13.5px]">{p.name}</p>
           <p style={{ color: C.slate }} className="text-[11.5px] truncate flex items-center gap-1"><Briefcase size={10} />{p.title || "Delegate"} · {p.company || "—"}</p>
+          {p.linkedin && <div className="mt-1"><LinkedInLink url={p.linkedin} /></div>}
           {sub}
         </div>
         {right}
@@ -1146,6 +1239,7 @@ function VenueView() {
             <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(eventConfig.mapQuery || eventConfig.hotelName || "")}`} target="_blank" rel="noopener noreferrer" style={{ background: C.blue }} className="mt-2.5 self-start text-white text-[11.5px] font-semibold rounded-lg px-3 py-1.5 flex items-center gap-1.5">
               <Navigation size={12} /> Open in Maps
             </a>
+            {eventConfig.hotelWebsite && <a href={ensureUrl(eventConfig.hotelWebsite)} target="_blank" rel="noopener noreferrer" style={{ borderColor: "rgba(255,255,255,0.6)" }} className="mt-2 self-start text-white text-[11.5px] font-semibold rounded-lg px-3 py-1.5 flex items-center gap-1.5 border"><Globe size={12} /> Hotel website</a>}
           </div>
         </div>
         <FloorplanSection />
@@ -1153,12 +1247,117 @@ function VenueView() {
           {venueSpots.map((s) => {
             const Icon = VENUE_ICONS[s.iconKey] || MapPin;
             return (
-              <div key={s.id} style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl p-4 flex gap-3">
-                <div style={{ background: C.blue + "15" }} className="rounded-full p-2.5 flex-shrink-0 h-fit"><Icon size={16} color={C.blue} /></div>
-                <div className="min-w-0"><p style={{ color: C.navy }} className="font-semibold text-[13.5px]">{s.title}</p><p style={{ color: C.blue }} className="text-[11px] font-semibold mt-0.5">{s.sub}</p><p style={{ color: C.slate }} className="text-[12.5px] mt-1.5 leading-relaxed">{s.detail}</p></div>
+              <div key={s.id} style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl overflow-hidden">
+                {s.image && <img src={s.image} alt="" className="w-full object-cover" style={{ maxHeight: 170 }} />}
+                <div className="p-4 flex gap-3">
+                  <div style={{ background: C.blue + "15" }} className="rounded-full p-2.5 flex-shrink-0 h-fit"><Icon size={16} color={C.blue} /></div>
+                  <div className="min-w-0">
+                    <p style={{ color: C.navy }} className="font-semibold text-[13.5px]">{s.title}</p>
+                    <p style={{ color: C.blue }} className="text-[11px] font-semibold mt-0.5">{s.sub}</p>
+                    <p style={{ color: C.slate, whiteSpace: "pre-line" }} className="text-[12.5px] mt-1.5 leading-relaxed">{s.detail}</p>
+                    {s.link && <div className="mt-2.5"><LinkButton url={s.link} label="Website" /></div>}
+                  </div>
+                </div>
               </div>
             );
           })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------- */
+/*  EVENT GUIDE — "Everything you need to know"                              */
+/* ---------------------------------------------------------------------- */
+const GUIDE_DEFAULT_WELCOME = "[b]Welcome to RIB Uplift 2027![/b]\n\nLook higher. Think bigger. Connect stronger. Execute better.\n\nThis page brings the key details together in one place: where we are, what happens each day, who is on stage, and how to get the most out of this app.";
+
+function GuideView({ setView, onOpenSpeaker }) {
+  const { sessions, speakers, days, eventConfig } = useContent();
+  const sortedDays = [...days].sort((x, y) => x.day - y.day);
+  const first = sortedDays[0], last = sortedDays[sortedDays.length - 1];
+  const features = [
+    { id: "agenda", icon: CalendarDays, title: "Agenda", text: `Browse all ${sortedDays.length || ""} days by track. Tap any session to see what to expect, who is speaking and where.` },
+    { id: "itinerary", icon: Heart, title: "My Agenda", text: "Tap the heart on sessions to build your own schedule. Sessions assigned to your group appear automatically." },
+    { id: "live", icon: Radio, title: "Live", text: "Vote in live polls and ask questions during sessions." },
+    { id: "network", icon: Users, title: "Network", text: "Find fellow delegates, connect, and message each other once you are connected." },
+    { id: "speakers", icon: Mic2, title: "Speakers", text: "Meet the speakers, read their bios and find them on LinkedIn." },
+    { id: "venue", icon: MapPin, title: "Venue & Map", text: "Hotel details, floor plans and key locations, with directions." },
+    { id: "announcements", icon: Bell, title: "Announcements", text: "Important updates from the organizers, also shown on Home." },
+    { id: "messages", icon: MessageCircle, title: "Message Organizers", text: "Questions or need help? Message the organizing team directly." },
+  ];
+  const cardCls = "bg-white border rounded-2xl p-4";
+  return (
+    <div className="flex-1 flex flex-col min-h-0">
+      <AppBar title="Everything You Need to Know" />
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5" style={{ background: C.bg }}>
+        <div style={{ borderColor: C.cloud }} className={cardCls}>
+          <RichText text={eventConfig.guideWelcome || GUIDE_DEFAULT_WELCOME} style={{ color: C.navy }} className="text-[13.5px] leading-relaxed" />
+        </div>
+
+        <div>
+          <Eyebrow color={C.slate}>When & where</Eyebrow>
+          <div style={{ borderColor: C.cloud }} className={cardCls + " mt-2.5 space-y-3"}>
+            {first && <div className="flex items-start gap-3"><Clock size={16} color={C.blue} className="mt-0.5 flex-shrink-0" /><div><p style={{ color: C.navy }} className="text-[13.5px] font-semibold">{fmtDate(first.date)}{last && last !== first ? ` – ${fmtDate(last.date)}` : ""}</p><p style={{ color: C.slate }} className="text-[12px]">All times are Istanbul time</p></div></div>}
+            <div className="flex items-start gap-3"><MapPin size={16} color={C.blue} className="mt-0.5 flex-shrink-0" /><div><p style={{ color: C.navy }} className="text-[13.5px] font-semibold">{eventConfig.hotelName || "Venue"}</p><p style={{ color: C.slate }} className="text-[12px]">{eventConfig.hotelAddress || ""}</p></div></div>
+            <div className="flex flex-wrap gap-2">
+              <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(eventConfig.mapQuery || eventConfig.hotelName || "")}`} target="_blank" rel="noopener noreferrer" style={{ background: C.blue }} className="text-white text-[12px] font-semibold rounded-lg px-3 py-1.5 flex items-center gap-1.5"><Navigation size={12} /> Open in Maps</a>
+              {eventConfig.hotelWebsite && <LinkButton url={eventConfig.hotelWebsite} label="Hotel website" />}
+              <button onClick={() => setView("venue")} style={{ borderColor: C.cloud, color: C.navy }} className="border rounded-lg px-3 py-1.5 text-[12px] font-semibold">Floor plans & venue</button>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <Eyebrow color={C.slate}>Agenda at a glance</Eyebrow>
+          <div className="mt-2.5 space-y-2.5">
+            {sortedDays.map((d) => {
+              const ds = sessions.filter((s) => s.day === d.day);
+              const starts = ds.map((s) => s.start).filter(Boolean).sort();
+              const ends = ds.map((s) => s.end).filter(Boolean).sort();
+              return (
+                <button key={d.day} onClick={() => setView("agenda")} style={{ borderColor: C.cloud }} className={cardCls + " w-full text-left flex items-center gap-3"}>
+                  <div className="min-w-0 flex-1">
+                    <p style={{ color: C.navy }} className="text-[13.5px] font-semibold">{d.label} – {fmtDate(d.date)}</p>
+                    {d.sub && <p style={{ color: C.blue }} className="text-[11px] font-bold uppercase tracking-wide mt-0.5">{d.sub}</p>}
+                    <p style={{ color: C.slate }} className="text-[12px] mt-1">{ds.length} sessions{starts.length ? ` · ${starts[0]}${ends.length ? `–${ends[ends.length - 1]}` : ""}` : ""}</p>
+                  </div>
+                  <ChevronRight size={15} color={C.slate} className="flex-shrink-0" />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {speakers.length > 0 && (
+          <div>
+            <Eyebrow color={C.slate}>Speakers</Eyebrow>
+            <div style={{ borderColor: C.cloud }} className={cardCls + " mt-2.5 grid grid-cols-3 gap-x-2 gap-y-4"}>
+              {speakers.map((sp) => (
+                <button key={sp.id} onClick={() => onOpenSpeaker(sp)} className="flex flex-col items-center text-center min-w-0">
+                  <Avatar photo={sp.photo} initials={sp.initials} color={sp.color} size={52} />
+                  <p style={{ color: C.navy }} className="text-[11.5px] font-semibold mt-1.5 leading-tight">{sp.name}</p>
+                  <p style={{ color: C.slate }} className="text-[10px] leading-tight mt-0.5 line-clamp-2">{sp.title}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div>
+          <Eyebrow color={C.slate}>How to use this app</Eyebrow>
+          <div className="mt-2.5 space-y-2.5">
+            {features.map((f) => {
+              const Icon = f.icon;
+              return (
+                <button key={f.id} onClick={() => setView(f.id)} style={{ borderColor: C.cloud }} className={cardCls + " w-full text-left flex items-start gap-3"}>
+                  <div style={{ background: C.blue + "15" }} className="rounded-full p-2 flex-shrink-0"><Icon size={16} color={C.blue} /></div>
+                  <div className="min-w-0 flex-1"><p style={{ color: C.navy }} className="text-[13.5px] font-semibold">{f.title}</p><p style={{ color: C.slate }} className="text-[12px] leading-snug mt-0.5">{f.text}</p></div>
+                  <ChevronRight size={15} color={C.slate} className="flex-shrink-0 mt-1" />
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>
@@ -1212,10 +1411,10 @@ function SessionForm({ session, days, speakers, onClose, onSaved }) {
     id: session.id, day: session.day, date: session.date, start: session.start, end: session.end,
     track: session.track, title: session.title, room: session.room,
     speaker1: session.speakers[0] || "", speaker2: session.speakers[1] || "", speaker3: session.speakers[2] || "",
-    desc: session.desc, groups: (session.assignedGroups || []).join(", "),
+    desc: session.desc, groups: (session.assignedGroups || []).join(", "), image: session.image || "", link: session.link || "",
   } : {
     id: "", day: days[0]?.day || 1, date: days[0]?.date || "", start: "", end: "",
-    track: TRACKS[1], title: "", room: "", speaker1: "", speaker2: "", speaker3: "", desc: "", groups: "",
+    track: TRACKS[1], title: "", room: "", speaker1: "", speaker2: "", speaker3: "", desc: "", groups: "", image: "", link: "",
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -1231,7 +1430,7 @@ function SessionForm({ session, days, speakers, onClose, onSaved }) {
       await api.upsertSession(form.id.trim(), {
         day: Number(form.day), date: form.date, start: form.start, end: form.end,
         track: form.track, title: form.title.trim(), room: form.room.trim(),
-        speakers: speakerIds, desc: form.desc.trim(), assignedGroups,
+        speakers: speakerIds, desc: form.desc.trim(), assignedGroups, image: form.image || "", link: ensureUrl(form.link),
       });
       onSaved();
     } catch (e) {
@@ -1297,9 +1496,11 @@ function SessionForm({ session, days, speakers, onClose, onSaved }) {
           {speakers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </Field>
-      <Field label="Description">
-        <textarea value={form.desc} onChange={(e) => set("desc", e.target.value)} rows={3} style={inputStyle} className={inputCls + " resize-none"} />
+      <Field label="Description (what to expect)">
+        <textarea value={form.desc} onChange={(e) => set("desc", e.target.value)} rows={4} style={inputStyle} className={inputCls + " resize-y"} />
       </Field>
+      <Field label="Image (optional, e.g. for off-site events)"><ImageField value={form.image} onChange={(v) => set("image", v)} /></Field>
+      <Field label="Website link (optional)"><input value={form.link} onChange={(e) => set("link", e.target.value)} placeholder="https://…" style={inputStyle} className={inputCls} /></Field>
       <Field label="Assigned groups (comma-separated, optional)">
         <input value={form.groups} onChange={(e) => set("groups", e.target.value)} placeholder="e.g. VIP, APAC" style={inputStyle} className={inputCls} />
       </Field>
@@ -1382,7 +1583,7 @@ function AgendaBuilderView({ user }) {
         <div className="space-y-2 mb-5">
           {days.map((d) => (
             <button key={d.day} onClick={() => setEditingDay(d)} style={{ borderColor: C.cloud }} className="w-full bg-white border rounded-xl px-3.5 py-2.5 flex items-center justify-between text-left">
-              <div className="min-w-0"><p style={{ color: C.navy }} className="text-[13px] font-semibold">{d.label} — {d.date}</p>{d.sub && <p style={{ color: C.slate }} className="text-[11.5px]">{d.sub}</p>}</div>
+              <div className="min-w-0"><p style={{ color: C.navy }} className="text-[13px] font-semibold">{d.label} — {fmtDate(d.date)}</p>{d.sub && <p style={{ color: C.slate }} className="text-[11.5px]">{d.sub}</p>}</div>
               <Edit3 size={14} color={C.slate} className="flex-shrink-0" />
             </button>
           ))}
@@ -1656,8 +1857,8 @@ function PhotoCropper({ src, onCancel, onDone }) {
 function SpeakerForm({ speaker, onClose, onSaved }) {
   const isNew = !speaker;
   const [form, setForm] = useState(speaker ? {
-    id: speaker.id, name: speaker.name, title: speaker.title, company: speaker.company, color: speaker.color, bio: speaker.bio || "", photo: speaker.photo || "",
-  } : { id: "", name: "", title: "", company: "RIB", color: "#0064B1", bio: "", photo: "" });
+    id: speaker.id, name: speaker.name, title: speaker.title, company: speaker.company, color: speaker.color, bio: speaker.bio || "", photo: speaker.photo || "", linkedin: speaker.linkedin || "",
+  } : { id: "", name: "", title: "", company: "RIB", color: "#0064B1", bio: "", photo: "", linkedin: "" });
   const fileRef = useRef(null);
   const [cropSrc, setCropSrc] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -1670,7 +1871,7 @@ function SpeakerForm({ speaker, onClose, onSaved }) {
     try {
       const initials = form.name.trim().split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase();
       await api.upsertSpeaker(form.id.trim(), {
-        name: form.name.trim(), title: form.title.trim(), company: form.company.trim(), color: form.color, initials, bio: form.bio.trim(), photo: form.photo || "",
+        name: form.name.trim(), title: form.title.trim(), company: form.company.trim(), color: form.color, initials, bio: form.bio.trim(), photo: form.photo || "", linkedin: ensureUrl(form.linkedin),
       });
       onSaved();
     } catch { setError("Couldn't save — try again."); }
@@ -1699,6 +1900,7 @@ function SpeakerForm({ speaker, onClose, onSaved }) {
       <Field label="Full name"><input value={form.name} onChange={(e) => set("name", e.target.value)} style={inputStyle} className={inputCls} /></Field>
       <Field label="Title"><input value={form.title} onChange={(e) => set("title", e.target.value)} style={inputStyle} className={inputCls} /></Field>
       <Field label="Company"><input value={form.company} onChange={(e) => set("company", e.target.value)} style={inputStyle} className={inputCls} /></Field>
+      <Field label="LinkedIn profile link (optional)"><input value={form.linkedin} onChange={(e) => set("linkedin", e.target.value)} placeholder="linkedin.com/in/name" style={inputStyle} className={inputCls} /></Field>
       <Field label="Head shot">
         <div className="flex items-center gap-3">
           <Avatar photo={form.photo} initials={(form.name || "?").trim().split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()} color={form.color} size={64} />
@@ -1762,7 +1964,7 @@ function SpeakerBuilderView({ user }) {
 /* ---------------------------------------------------------------------- */
 function VenueSpotForm({ spot, onClose, onSaved }) {
   const isNew = !spot;
-  const [form, setForm] = useState(spot ? { id: spot.id, iconKey: spot.iconKey, title: spot.title, sub: spot.sub, detail: spot.detail } : { id: "", iconKey: "map", title: "", sub: "", detail: "" });
+  const [form, setForm] = useState(spot ? { id: spot.id, iconKey: spot.iconKey, title: spot.title, sub: spot.sub, detail: spot.detail, image: spot.image || "", link: spot.link || "" } : { id: "", iconKey: "map", title: "", sub: "", detail: "", image: "", link: "" });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -1771,7 +1973,7 @@ function VenueSpotForm({ spot, onClose, onSaved }) {
     if (!form.title.trim()) { setError("Title is required."); return; }
     setSaving(true);
     try {
-      await api.upsertVenueSpot(form.id || null, { iconKey: form.iconKey, title: form.title.trim(), sub: form.sub.trim(), detail: form.detail.trim() });
+      await api.upsertVenueSpot(form.id || null, { iconKey: form.iconKey, title: form.title.trim(), sub: form.sub.trim(), detail: form.detail.trim(), image: form.image || "", link: ensureUrl(form.link) });
       onSaved();
     } catch { setError("Couldn't save — try again."); }
     setSaving(false);
@@ -1791,6 +1993,8 @@ function VenueSpotForm({ spot, onClose, onSaved }) {
       <Field label="Title"><input value={form.title} onChange={(e) => set("title", e.target.value)} style={inputStyle} className={inputCls} /></Field>
       <Field label="Subtitle (shown in blue)"><input value={form.sub} onChange={(e) => set("sub", e.target.value)} style={inputStyle} className={inputCls} /></Field>
       <Field label="Detail"><textarea value={form.detail} onChange={(e) => set("detail", e.target.value)} rows={3} style={inputStyle} className={inputCls + " resize-none"} /></Field>
+      <Field label="Image (optional)"><ImageField value={form.image} onChange={(v) => set("image", v)} /></Field>
+      <Field label="Website link (optional)"><input value={form.link} onChange={(e) => set("link", e.target.value)} placeholder="https://…" style={inputStyle} className={inputCls} /></Field>
       {error && <p style={{ color: "#C0342C" }} className="text-[12px] mb-2">{error}</p>}
       <button onClick={save} disabled={saving} style={{ background: C.blue }} className="w-full text-white rounded-xl py-3 font-semibold text-[14px] disabled:opacity-60 mt-1">
         {saving ? "Saving…" : "Save location"}
@@ -1802,7 +2006,7 @@ function VenueSpotForm({ spot, onClose, onSaved }) {
 function VenueBuilderView({ user }) {
   const { venueSpots, eventConfig } = useContent();
   const [editing, setEditing] = useState(undefined);
-  const [hotel, setHotel] = useState({ hotelName: eventConfig.hotelName || "", hotelAddress: eventConfig.hotelAddress || "", mapQuery: eventConfig.mapQuery || "" });
+  const [hotel, setHotel] = useState({ hotelName: eventConfig.hotelName || "", hotelAddress: eventConfig.hotelAddress || "", mapQuery: eventConfig.mapQuery || "", hotelWebsite: eventConfig.hotelWebsite || "", guideWelcome: eventConfig.guideWelcome || "" });
   const [savingHotel, setSavingHotel] = useState(false);
   const [plans, setPlans] = useState(eventConfig.floorplans || []);
   const [savingPlans, setSavingPlans] = useState(false);
@@ -1810,8 +2014,8 @@ function VenueBuilderView({ user }) {
   const plansKey = JSON.stringify(eventConfig.floorplans || []);
 
   useEffect(() => {
-    setHotel({ hotelName: eventConfig.hotelName || "", hotelAddress: eventConfig.hotelAddress || "", mapQuery: eventConfig.mapQuery || "" });
-  }, [eventConfig.hotelName, eventConfig.hotelAddress, eventConfig.mapQuery]);
+    setHotel({ hotelName: eventConfig.hotelName || "", hotelAddress: eventConfig.hotelAddress || "", mapQuery: eventConfig.mapQuery || "", hotelWebsite: eventConfig.hotelWebsite || "", guideWelcome: eventConfig.guideWelcome || "" });
+  }, [eventConfig.hotelName, eventConfig.hotelAddress, eventConfig.mapQuery, eventConfig.hotelWebsite, eventConfig.guideWelcome]);
 
   useEffect(() => { setPlans(JSON.parse(plansKey)); }, [plansKey]);
 
@@ -1826,7 +2030,7 @@ function VenueBuilderView({ user }) {
 
   const saveHotel = async () => {
     setSavingHotel(true);
-    try { await api.updateEventConfig(hotel); } catch {}
+    try { await api.updateEventConfig({ ...hotel, hotelWebsite: ensureUrl(hotel.hotelWebsite) }); } catch {}
     setSavingHotel(false);
   };
 
@@ -1849,6 +2053,10 @@ function VenueBuilderView({ user }) {
           <Field label="Hotel name"><input value={hotel.hotelName} onChange={(e) => setHotel({ ...hotel, hotelName: e.target.value })} style={inputStyle} className={inputCls} /></Field>
           <Field label="Address"><input value={hotel.hotelAddress} onChange={(e) => setHotel({ ...hotel, hotelAddress: e.target.value })} style={inputStyle} className={inputCls} /></Field>
           <Field label="Map search query"><input value={hotel.mapQuery} onChange={(e) => setHotel({ ...hotel, mapQuery: e.target.value })} style={inputStyle} className={inputCls} /></Field>
+          <Field label="Hotel website (optional)"><input value={hotel.hotelWebsite} onChange={(e) => setHotel({ ...hotel, hotelWebsite: e.target.value })} placeholder="https://…" style={inputStyle} className={inputCls} /></Field>
+          <Field label="Event Guide welcome note (top of 'Everything you need to know'; empty = default text)">
+            <RichEditor value={hotel.guideWelcome} onChange={(v) => setHotel({ ...hotel, guideWelcome: v })} rows={6} placeholder="Welcome message for the guide…" />
+          </Field>
           <button onClick={saveHotel} disabled={savingHotel} style={{ background: C.blue }} className="text-white text-[12.5px] font-semibold rounded-lg px-3.5 py-2">{savingHotel ? "Saving…" : "Save venue info"}</button>
         </div>
 
@@ -2035,10 +2243,33 @@ function AnnouncementsView({ user, announcements, refresh }) {
 /* ---------------------------------------------------------------------- */
 /*  MORE / PROFILE                                                          */
 /* ---------------------------------------------------------------------- */
-function MoreView({ setView, user, onLogout }) {
+function MyLinkedInSheet({ user, onClose, onSaved }) {
+  const [v, setV] = useState(user.linkedin || "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    setSaving(true); setError("");
+    try { const url = ensureUrl(v); await api.updateAttendee(user.email, { linkedin: url }); onSaved({ linkedin: url }); }
+    catch { setError("Couldn't save — try again."); setSaving(false); }
+  };
+  return (
+    <BuilderSheet title="Your LinkedIn profile" onClose={onClose}>
+      <Field label="LinkedIn profile link">
+        <input value={v} onChange={(e) => setV(e.target.value)} placeholder="linkedin.com/in/yourname" autoCapitalize="none" autoCorrect="off" style={inputStyle} className={inputCls} />
+      </Field>
+      <p style={{ color: C.slate }} className="text-[11.5px] mb-3 leading-snug">Other delegates will see this link in the Network directory so they can connect with you. Leave it empty to remove it.</p>
+      {error && <p style={{ color: "#C0342C" }} className="text-[12px] mb-2">{error}</p>}
+      <button onClick={save} disabled={saving} style={{ background: C.blue }} className="w-full text-white rounded-xl py-3 font-semibold text-[14px] disabled:opacity-60">{saving ? "Saving…" : "Save"}</button>
+    </BuilderSheet>
+  );
+}
+
+function MoreView({ setView, user, onLogout, onUserUpdate }) {
+  const [editLinkedIn, setEditLinkedIn] = useState(false);
   const { pendingIncoming, unreadChats } = useNet();
   const badges = { network: pendingIncoming.length, chats: unreadChats.length };
   const items = [
+    { id: "guide", label: "Everything You Need to Know", icon: BookOpen },
     { id: "speakers", label: "Speakers", icon: Mic2 }, { id: "network", label: "Network", icon: Users },
     { id: "chats", label: "Messages", icon: MessageCircle },
     { id: "venue", label: "Venue & Map", icon: MapPin }, { id: "announcements", label: "Announcements", icon: Bell },
@@ -2060,8 +2291,11 @@ function MoreView({ setView, user, onLogout }) {
       <div className="flex-1 overflow-y-auto px-4 py-4" style={{ background: C.bg }}>
         <div style={{ borderColor: C.cloud }} className="bg-white border rounded-2xl p-4 flex items-center gap-3 mb-4">
           <Avatar initials={user.name.split(" ").map((p) => p[0]).slice(0, 2).join("").toUpperCase()} color={C.blue} size={46} />
-          <div className="min-w-0"><p style={{ color: C.navy }} className="font-semibold text-[14px]">{user.name}</p><p style={{ color: C.slate }} className="text-[12px] truncate flex items-center gap-1"><Mail size={10} />{user.email}</p></div>
+          <div className="min-w-0"><p style={{ color: C.navy }} className="font-semibold text-[14px]">{user.name}</p><p style={{ color: C.slate }} className="text-[12px] truncate flex items-center gap-1"><Mail size={10} />{user.email}</p>
+            <button onClick={() => setEditLinkedIn(true)} className="mt-1 inline-flex items-center gap-1 text-[11.5px] font-semibold" style={{ color: "#0A66C2" }}><LinkedInBadge size={13} />{user.linkedin ? "Edit your LinkedIn" : "Add your LinkedIn"}</button>
+          </div>
         </div>
+        {editLinkedIn && <MyLinkedInSheet user={user} onClose={() => setEditLinkedIn(false)} onSaved={(patch) => { onUserUpdate && onUserUpdate(patch); setEditLinkedIn(false); }} />}
         <div className="space-y-2">
           {items.map((it) => {
             const Icon = it.icon;
@@ -2355,7 +2589,7 @@ function GroupChip({ label, active, onClick, count, small }) {
 }
 
 function AttendeeEditSheet({ attendee, allGroups, sessions, onClose, onSaved }) {
-  const [form, setForm] = useState({ name: attendee.name || "", company: attendee.company || "", title: attendee.title || "", groups: attendee.groups || [] });
+  const [form, setForm] = useState({ name: attendee.name || "", company: attendee.company || "", title: attendee.title || "", linkedin: attendee.linkedin || "", groups: attendee.groups || [] });
   const [newGroup, setNewGroup] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -2375,7 +2609,7 @@ function AttendeeEditSheet({ attendee, allGroups, sessions, onClose, onSaved }) 
     if (!form.name.trim()) { setError("Name can't be empty."); return; }
     setSaving(true); setError("");
     try {
-      await api.updateAttendee(attendee.email, { name: form.name.trim(), company: form.company.trim(), title: form.title.trim(), groups: form.groups });
+      await api.updateAttendee(attendee.email, { name: form.name.trim(), company: form.company.trim(), title: form.title.trim(), linkedin: ensureUrl(form.linkedin), groups: form.groups });
       onSaved();
     } catch { setError("Couldn't save — try again."); setSaving(false); }
   };
@@ -2386,6 +2620,7 @@ function AttendeeEditSheet({ attendee, allGroups, sessions, onClose, onSaved }) 
       <Field label="Name"><input value={form.name} onChange={(e) => set("name", e.target.value)} style={inputStyle} className={inputCls} /></Field>
       <Field label="Company"><input value={form.company} onChange={(e) => set("company", e.target.value)} style={inputStyle} className={inputCls} /></Field>
       <Field label="Title"><input value={form.title} onChange={(e) => set("title", e.target.value)} style={inputStyle} className={inputCls} /></Field>
+      <Field label="LinkedIn profile link (optional)"><input value={form.linkedin} onChange={(e) => set("linkedin", e.target.value)} placeholder="linkedin.com/in/name" style={inputStyle} className={inputCls} /></Field>
       <Field label="Groups">
         <div className="flex flex-wrap gap-1.5 mb-2.5">
           {options.length === 0 && <p style={{ color: C.slate }} className="text-[12px]">No groups yet — add the first one below.</p>}
@@ -2723,11 +2958,12 @@ export default function App() {
             {view === "agenda" && <AgendaView itinerary={effectiveItinerary} toggleSave={toggleSave} openSession={openSession} lockedIds={assignedSessionIds} />}
             {view === "itinerary" && <ItineraryView itinerary={effectiveItinerary} toggleSave={toggleSave} openSession={openSession} lockedIds={assignedSessionIds} />}
             {view === "live" && <LiveView user={user} initialSessionId={liveSessionId} openPolls={openPolls} />}
-            {view === "more" && <MoreView setView={setView} user={user} onLogout={handleLogout} />}
+            {view === "more" && <MoreView setView={setView} user={user} onLogout={handleLogout} onUserUpdate={(patch) => setUser((u) => ({ ...u, ...patch }))} />}
             {view === "speakers" && <SpeakersView onOpenSpeaker={openSpeaker} />}
             {view === "network" && <NetworkView user={user} tab={networkTab} setTab={setNetworkTab} />}
             {view === "chats" && <ChatsView user={user} />}
             {view === "venue" && <VenueView />}
+            {view === "guide" && <GuideView setView={setView} onOpenSpeaker={openSpeaker} />}
             {view === "announcements" && <AnnouncementsView user={user} announcements={announcements} refresh={loadAnnouncements} />}
             {view === "allowlist" && <AllowlistView user={user} />}
             {view === "organizers" && <ManageOrganizersView user={user} onSelfChange={(v) => setUser({ ...user, isOrganizer: v })} />}
