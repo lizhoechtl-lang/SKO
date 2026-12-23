@@ -338,7 +338,7 @@ function BottomNav({ view, setView }) {
   return (
     <div style={{ borderColor: C.cloud, paddingBottom: "env(safe-area-inset-bottom)" }} className="flex-shrink-0 border-t bg-white flex items-stretch">
       {items.map((it) => {
-        const active = view === it.id || (it.id === "more" && ["speakers","network","venue","announcements","profile","allowlist","organizers","groups","guide","messages","inbox","chats","agendaBuilder","speakerBuilder","venueBuilder","pollBuilder"].includes(view));
+        const active = view === it.id || (it.id === "more" && ["speakers","network","venue","announcements","profile","allowlist","organizers","groups","guide","messages","inbox","chats","agendaBuilder","speakerBuilder","venueBuilder","guideBuilder","pollBuilder"].includes(view));
         const Icon = it.icon;
         return (
           <button key={it.id} onClick={() => setView(it.id)} className="flex-1 flex flex-col items-center justify-center gap-1 py-2.5">
@@ -1273,29 +1273,141 @@ function VenueView() {
 /* ---------------------------------------------------------------------- */
 const GUIDE_DEFAULT_WELCOME = "[b]Welcome to RIB Uplift 2027![/b]\n\nLook higher. Think bigger. Connect stronger. Execute better.\n\nThis page brings the key details together in one place: where we are, what happens each day, who is on stage, and how to get the most out of this app.";
 
+const GUIDE_FEATURES = [
+  { id: "agenda", icon: CalendarDays, title: "Agenda", text: "Browse the programme day by day and by track. Tap any session to see what to expect, who is speaking and where." },
+  { id: "itinerary", icon: Heart, title: "My Agenda", text: "Tap the heart on sessions to build your own schedule. Sessions assigned to your group appear automatically." },
+  { id: "live", icon: Radio, title: "Live", text: "Vote in live polls and ask questions during sessions." },
+  { id: "network", icon: Users, title: "Network", text: "Find fellow delegates, connect, and message each other once you are connected." },
+  { id: "speakers", icon: Mic2, title: "Speakers", text: "Meet the speakers, read their bios and find them on LinkedIn." },
+  { id: "venue", icon: MapPin, title: "Venue & Map", text: "Hotel details, floor plans and key locations, with directions." },
+  { id: "announcements", icon: Bell, title: "Announcements", text: "Important updates from the organizers, also shown on Home." },
+  { id: "messages", icon: MessageCircle, title: "Message Organizers", text: "Questions or need help? Message the organizing team directly." },
+];
+const GUIDE_SUGGESTIONS = ["Wi-Fi & connectivity", "Dress code", "Transport & transfers", "Emergency & contacts", "Dining & dietary needs"];
+
+function GuideBuilderView({ user, wide }) {
+  const { eventConfig } = useContent();
+  const initial = () => {
+    const g = eventConfig.guide || {};
+    return { welcome: g.welcome ?? eventConfig.guideWelcome ?? "", show: { when: true, agenda: true, speakers: true, howto: true, ...(g.show || {}) }, custom: (g.custom || []).map((c) => ({ ...c })), howto: { ...(g.howto || {}) } };
+  };
+  const [form, setForm] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState("");
+  const key = JSON.stringify([eventConfig.guide, eventConfig.guideWelcome]);
+  useEffect(() => { setForm(initial()); }, [key]);
+
+  if (!user.isOrganizer) {
+    return (
+      <div className="flex-1 flex flex-col min-h-0"><AppBar title="Guide Builder" />
+        <div className="flex-1 flex items-center justify-center px-6"><p style={{ color: C.slate }} className="text-[13px] text-center">Organizer access only.</p></div>
+      </div>
+    );
+  }
+  const set = (patch) => { setSaved(false); setForm((f) => ({ ...f, ...patch })); };
+  const setCustom = (i, patch) => set({ custom: form.custom.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
+  const move = (i, d) => { const n = [...form.custom]; const j = i + d; if (j < 0 || j >= n.length) return; [n[i], n[j]] = [n[j], n[i]]; set({ custom: n }); };
+  const addSection = (title = "") => set({ custom: [...form.custom, { id: "c_" + Date.now().toString(36), title, body: "", linkLabel: "", linkUrl: "" }] });
+  const setHowto = (id, patch) => set({ howto: { ...form.howto, [id]: { ...(form.howto[id] || {}), ...patch } } });
+  const save = async () => {
+    setSaving(true); setError(""); setSaved(false);
+    try {
+      const custom = form.custom.filter((c) => (c.title || "").trim() || (c.body || "").trim()).map((c) => ({ id: c.id, title: (c.title || "").trim(), body: (c.body || "").trim(), linkLabel: (c.linkLabel || "").trim(), linkUrl: ensureUrl(c.linkUrl) }));
+      await api.updateEventConfig({ guide: { welcome: form.welcome, show: form.show, custom, howto: form.howto } });
+      setSaved(true);
+    } catch { setError("Couldn't save - check your connection."); }
+    setSaving(false);
+  };
+  const card = "bg-white border rounded-2xl p-4 mb-4";
+  const toggles = [["when", "When & where (dates, hotel, map)"], ["agenda", "Agenda at a glance"], ["speakers", "Speakers"], ["howto", "How to use this app"]];
+  return (
+    <div className="flex-1 flex flex-col min-h-0 relative">
+      {!wide && <AppBar title="Guide Builder" />}
+      <div className="flex-1 overflow-y-auto px-4 py-4" style={{ background: C.bg }}>
+        <p style={{ color: C.slate }} className="text-[12px] leading-snug mb-4">This edits the "Everything You Need to Know" page. Dates, hotel details, agenda and speakers fill in automatically from the rest of the app, so you only write the extra information.</p>
+
+        <div style={{ borderColor: C.cloud }} className={card}>
+          <p style={{ color: C.blue }} className="text-[10.5px] font-bold uppercase tracking-wide mb-2">Welcome note</p>
+          <RichEditor value={form.welcome} onChange={(v) => set({ welcome: v })} rows={7} placeholder={"Leave empty to use the default welcome text."} />
+        </div>
+
+        <div style={{ borderColor: C.cloud }} className={card}>
+          <div className="flex items-center justify-between mb-1">
+            <p style={{ color: C.blue }} className="text-[10.5px] font-bold uppercase tracking-wide">Extra information sections</p>
+            <button onClick={() => addSection()} style={{ color: C.blue }} className="text-[12px] font-semibold flex items-center gap-1"><Plus size={13} /> Add section</button>
+          </div>
+          <p style={{ color: C.slate }} className="text-[11.5px] mb-3">Shown after "When & where". Good for Wi-Fi details, dress code, transfers, emergency contacts.</p>
+          {form.custom.length === 0 && <p style={{ color: C.slate }} className="text-[12.5px] mb-3">No extra sections yet. Start with one of these:</p>}
+          {form.custom.length === 0 && <div className="flex flex-wrap gap-1.5 mb-1">{GUIDE_SUGGESTIONS.map((t) => <button key={t} onClick={() => addSection(t)} style={{ borderColor: C.cloud, color: C.blue }} className="border rounded-full px-3 py-1 text-[12px] font-semibold">+ {t}</button>)}</div>}
+          {form.custom.map((c, i) => (
+            <div key={c.id} style={{ borderColor: C.cloud }} className="border rounded-xl p-3 mb-3">
+              <div className="flex items-center gap-2 mb-2">
+                <input value={c.title || ""} onChange={(e) => setCustom(i, { title: e.target.value })} placeholder="Section title, e.g. Wi-Fi & connectivity" style={inputStyle} className={inputCls} />
+                <button onClick={() => move(i, -1)} disabled={i === 0} title="Move up" className="p-1.5 disabled:opacity-30"><ChevronLeft size={16} color={C.slate} style={{ transform: "rotate(90deg)" }} /></button>
+                <button onClick={() => move(i, 1)} disabled={i === form.custom.length - 1} title="Move down" className="p-1.5 disabled:opacity-30"><ChevronRight size={16} color={C.slate} style={{ transform: "rotate(90deg)" }} /></button>
+                <button onClick={() => { if (window.confirm("Delete this section?")) set({ custom: form.custom.filter((_, j) => j !== i) }); }} title="Delete" className="p-1.5"><Trash2 size={16} color="#C0342C" /></button>
+              </div>
+              <RichEditor value={c.body || ""} onChange={(v) => setCustom(i, { body: v })} rows={5} placeholder="Details…" showPreview={false} />
+              <div className="grid grid-cols-2 gap-2 mt-1">
+                <input value={c.linkLabel || ""} onChange={(e) => setCustom(i, { linkLabel: e.target.value })} placeholder="Button label (optional)" style={inputStyle} className={inputCls} />
+                <input value={c.linkUrl || ""} onChange={(e) => setCustom(i, { linkUrl: e.target.value })} placeholder="Button link (optional)" style={inputStyle} className={inputCls} />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div style={{ borderColor: C.cloud }} className={card}>
+          <p style={{ color: C.blue }} className="text-[10.5px] font-bold uppercase tracking-wide mb-2">Sections to show</p>
+          {toggles.map(([k, label]) => (
+            <label key={k} style={{ color: C.navy }} className="flex items-center gap-2.5 text-[13px] py-1.5 cursor-pointer"><input type="checkbox" checked={form.show[k] !== false} onChange={(e) => set({ show: { ...form.show, [k]: e.target.checked } })} /> {label}</label>
+          ))}
+        </div>
+
+        <div style={{ borderColor: C.cloud }} className={card}>
+          <p style={{ color: C.blue }} className="text-[10.5px] font-bold uppercase tracking-wide mb-2">"How to use this app" tiles</p>
+          {GUIDE_FEATURES.map((f) => {
+            const o = form.howto[f.id] || {};
+            return (
+              <div key={f.id} style={{ borderColor: C.cloud }} className="border-t first:border-t-0 py-3">
+                <div className="flex items-center gap-3 mb-1.5">
+                  <p style={{ color: C.navy }} className="text-[13px] font-semibold flex-1">{f.title}</p>
+                  {o.text && <button onClick={() => setHowto(f.id, { text: "" })} style={{ color: C.slate }} className="text-[11.5px] font-semibold">Reset text</button>}
+                  <label style={{ color: C.slate }} className="text-[12px] flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={!o.hidden} onChange={(e) => setHowto(f.id, { hidden: !e.target.checked })} /> Show</label>
+                </div>
+                <textarea value={o.text ?? f.text} onChange={(e) => setHowto(f.id, { text: e.target.value })} rows={2} style={inputStyle} className={inputCls + " resize-none text-[13px]"} />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div style={{ borderColor: C.cloud }} className="border-t bg-white px-4 py-3 flex items-center gap-3 flex-shrink-0">
+        <button onClick={save} disabled={saving} style={{ background: C.blue }} className="text-white rounded-lg px-5 py-2.5 text-[13px] font-semibold disabled:opacity-60">{saving ? "Saving…" : "Save guide"}</button>
+        {saved && <span style={{ color: C.green }} className="text-[12.5px] font-semibold">Saved – attendees see it now</span>}
+        {error && <span style={{ color: "#C0342C" }} className="text-[12.5px]">{error}</span>}
+      </div>
+    </div>
+  );
+}
+
 function GuideView({ setView, onOpenSpeaker }) {
   const { sessions, speakers, days, eventConfig } = useContent();
   const sortedDays = [...days].sort((x, y) => x.day - y.day);
   const first = sortedDays[0], last = sortedDays[sortedDays.length - 1];
-  const features = [
-    { id: "agenda", icon: CalendarDays, title: "Agenda", text: `Browse all ${sortedDays.length || ""} days by track. Tap any session to see what to expect, who is speaking and where.` },
-    { id: "itinerary", icon: Heart, title: "My Agenda", text: "Tap the heart on sessions to build your own schedule. Sessions assigned to your group appear automatically." },
-    { id: "live", icon: Radio, title: "Live", text: "Vote in live polls and ask questions during sessions." },
-    { id: "network", icon: Users, title: "Network", text: "Find fellow delegates, connect, and message each other once you are connected." },
-    { id: "speakers", icon: Mic2, title: "Speakers", text: "Meet the speakers, read their bios and find them on LinkedIn." },
-    { id: "venue", icon: MapPin, title: "Venue & Map", text: "Hotel details, floor plans and key locations, with directions." },
-    { id: "announcements", icon: Bell, title: "Announcements", text: "Important updates from the organizers, also shown on Home." },
-    { id: "messages", icon: MessageCircle, title: "Message Organizers", text: "Questions or need help? Message the organizing team directly." },
-  ];
+  const cfg = eventConfig.guide || {};
+  const show = (k) => cfg.show?.[k] !== false;
+  const features = GUIDE_FEATURES.map((f) => ({ ...f, text: cfg.howto?.[f.id]?.text || f.text, hidden: !!cfg.howto?.[f.id]?.hidden })).filter((f) => !f.hidden);
+  const custom = (cfg.custom || []).filter((c) => (c.title || "").trim() || (c.body || "").trim());
   const cardCls = "bg-white border rounded-2xl p-4";
   return (
     <div className="flex-1 flex flex-col min-h-0">
       <AppBar title="Everything You Need to Know" />
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5" style={{ background: C.bg }}>
         <div style={{ borderColor: C.cloud }} className={cardCls}>
-          <RichText text={eventConfig.guideWelcome || GUIDE_DEFAULT_WELCOME} style={{ color: C.navy }} className="text-[13.5px] leading-relaxed" />
+          <RichText text={cfg.welcome || eventConfig.guideWelcome || GUIDE_DEFAULT_WELCOME} style={{ color: C.navy }} className="text-[13.5px] leading-relaxed" />
         </div>
 
+        {show("when") && (
         <div>
           <Eyebrow color={C.slate}>When & where</Eyebrow>
           <div style={{ borderColor: C.cloud }} className={cardCls + " mt-2.5 space-y-3"}>
@@ -1308,7 +1420,19 @@ function GuideView({ setView, onOpenSpeaker }) {
             </div>
           </div>
         </div>
+        )}
 
+        {custom.map((c) => (
+          <div key={c.id}>
+            {c.title && <Eyebrow color={C.slate}>{c.title}</Eyebrow>}
+            <div style={{ borderColor: C.cloud }} className={cardCls + " mt-2.5"}>
+              {c.body && <RichText text={c.body} style={{ color: C.navy }} className="text-[13.5px] leading-relaxed" />}
+              {c.linkUrl && <div className={c.body ? "mt-3" : ""}><LinkButton url={c.linkUrl} label={c.linkLabel || "Open link"} /></div>}
+            </div>
+          </div>
+        ))}
+
+        {show("agenda") && (
         <div>
           <Eyebrow color={C.slate}>Agenda at a glance</Eyebrow>
           <div className="mt-2.5 space-y-2.5">
@@ -1329,8 +1453,9 @@ function GuideView({ setView, onOpenSpeaker }) {
             })}
           </div>
         </div>
+        )}
 
-        {speakers.length > 0 && (
+        {show("speakers") && speakers.length > 0 && (
           <div>
             <Eyebrow color={C.slate}>Speakers</Eyebrow>
             <div style={{ borderColor: C.cloud }} className={cardCls + " mt-2.5 grid grid-cols-3 gap-x-2 gap-y-4"}>
@@ -1345,6 +1470,7 @@ function GuideView({ setView, onOpenSpeaker }) {
           </div>
         )}
 
+        {show("howto") && features.length > 0 && (
         <div>
           <Eyebrow color={C.slate}>How to use this app</Eyebrow>
           <div className="mt-2.5 space-y-2.5">
@@ -1360,7 +1486,9 @@ function GuideView({ setView, onOpenSpeaker }) {
             })}
           </div>
         </div>
-      </div>
+        )}
+
+              </div>
     </div>
   );
 }
@@ -2059,9 +2187,7 @@ function VenueBuilderView({ user, wide }) {
           <Field label="Address"><input value={hotel.hotelAddress} onChange={(e) => setHotel({ ...hotel, hotelAddress: e.target.value })} style={inputStyle} className={inputCls} /></Field>
           <Field label="Map search query"><input value={hotel.mapQuery} onChange={(e) => setHotel({ ...hotel, mapQuery: e.target.value })} style={inputStyle} className={inputCls} /></Field>
           <Field label="Hotel website (optional)"><input value={hotel.hotelWebsite} onChange={(e) => setHotel({ ...hotel, hotelWebsite: e.target.value })} placeholder="https://…" style={inputStyle} className={inputCls} /></Field>
-          <Field label="Event Guide welcome note (top of 'Everything you need to know'; empty = default text)">
-            <RichEditor value={hotel.guideWelcome} onChange={(v) => setHotel({ ...hotel, guideWelcome: v })} rows={6} placeholder="Welcome message for the guide…" />
-          </Field>
+          <p style={{ color: C.slate }} className="text-[11.5px] leading-snug mb-3">The welcome note and extra information for "Everything You Need to Know" are edited in the Guide Builder.</p>
           <button onClick={saveHotel} disabled={savingHotel} style={{ background: C.blue }} className="text-white text-[12.5px] font-semibold rounded-lg px-3.5 py-2">{savingHotel ? "Saving…" : "Save venue info"}</button>
         </div>
 
@@ -2287,6 +2413,7 @@ function MoreView({ setView, user, onLogout, onUserUpdate }) {
       { id: "agendaBuilder", label: "Agenda Builder", icon: Edit3 },
       { id: "speakerBuilder", label: "Speaker Builder", icon: Edit3 },
       { id: "venueBuilder", label: "Venue Builder", icon: Edit3 },
+      { id: "guideBuilder", label: "Guide Builder", icon: BookOpen },
       { id: "pollBuilder", label: "Poll Builder", icon: BarChart3 },
       { id: "allowlist", label: "Manage Allowlist", icon: Shield },
       { id: "organizers", label: "Manage Organizers", icon: Star },
@@ -3609,7 +3736,8 @@ function AdminConsole({ user, announcements, refreshAnnouncements, onSwitchToApp
     { id: "agenda", label: "Agenda", icon: CalendarDays },
     { id: "speakers", label: "Speakers", icon: Mic2 },
     { id: "attendees", label: "Attendees & Groups", icon: Users },
-    { id: "venue", label: "Venue & Guide", icon: MapPin },
+    { id: "venue", label: "Venue & Map", icon: MapPin },
+    { id: "guide", label: "Event Guide", icon: BookOpen },
     { id: "polls", label: "Live polls", icon: BarChart3 },
     { id: "qa", label: "Live Q&A", icon: HelpCircle },
     { id: "announcements", label: "Announcements", icon: Megaphone },
@@ -3647,7 +3775,8 @@ function AdminConsole({ user, announcements, refreshAnnouncements, onSwitchToApp
           {sec === "agenda" && <ConsoleAgenda />}
           {sec === "speakers" && <ConsoleSpeakers />}
           {sec === "attendees" && <ConsoleAttendees me={user} onSelfChange={onSelfChange} />}
-          {sec === "venue" && <><PageHeader title="Venue & Guide" subtitle="Hotel details, welcome note, floor plans and location cards." /><VenueBuilderView user={user} wide /></>}
+          {sec === "guide" && <><PageHeader title="Event Guide" subtitle={`Edit the "Everything You Need to Know" page. Attendees see changes straight away.`} /><PanelFrame><GuideBuilderView user={user} wide /></PanelFrame></>}
+          {sec === "venue" && <><PageHeader title="Venue & Map" subtitle="Hotel details, floor plans and location cards." /><VenueBuilderView user={user} wide /></>}
           {sec === "polls" && <ConsolePolls user={user} polls={polls} onPresent={(pollId) => setPresent({ type: "poll", pollId })} />}
           {sec === "qa" && <ConsoleQA answered={answered} markAnswered={markAnswered} onPresent={setPresent} />}
           {sec === "announcements" && <ConsoleAnnouncements user={user} announcements={announcements} refresh={refreshAnnouncements} />}
@@ -3918,6 +4047,7 @@ export default function App() {
             {view === "pollBuilder" && <PollBuilderView user={user} />}
             {view === "speakerBuilder" && <SpeakerBuilderView user={user} />}
             {view === "venueBuilder" && <VenueBuilderView user={user} />}
+            {view === "guideBuilder" && <GuideBuilderView user={user} />}
             <BottomNav view={view} setView={setView} />
             {selectedSession && <SessionDetail session={selectedSession} itinerary={effectiveItinerary} toggleSave={toggleSave} onClose={() => setSelectedSession(null)} onOpenSpeaker={openSpeaker} goLive={goLiveFor} locked={assignedSessionIds.includes(selectedSession.id)} />}
             {selectedSpeaker && <SpeakerDetail sp={selectedSpeaker} onClose={() => setSelectedSpeaker(null)} onOpenSession={(s) => { setSelectedSpeaker(null); setSelectedSession(s); }} />}
