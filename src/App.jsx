@@ -2596,7 +2596,7 @@ function GroupChip({ label, active, onClick, count, small }) {
   );
 }
 
-function AttendeeEditSheet({ attendee, allGroups, sessions, onClose, onSaved }) {
+function AttendeeEditSheet({ attendee, allGroups, sessions, onClose, onSaved, onDelete }) {
   const [form, setForm] = useState({ name: attendee.name || "", company: attendee.company || "", title: attendee.title || "", linkedin: attendee.linkedin || "", groups: attendee.groups || [] });
   const [newGroup, setNewGroup] = useState("");
   const [saving, setSaving] = useState(false);
@@ -2623,7 +2623,7 @@ function AttendeeEditSheet({ attendee, allGroups, sessions, onClose, onSaved }) 
   };
 
   return (
-    <BuilderSheet title="Edit attendee" onClose={onClose}>
+    <BuilderSheet title="Edit attendee" onClose={onClose} onDelete={onDelete} deleteLabel="Remove attendee">
       <Field label="Email (can't be changed)"><input value={attendee.email} disabled style={inputStyle} className={inputCls + " opacity-60"} /></Field>
       <Field label="Name"><input value={form.name} onChange={(e) => set("name", e.target.value)} style={inputStyle} className={inputCls} /></Field>
       <Field label="Company"><input value={form.company} onChange={(e) => set("company", e.target.value)} style={inputStyle} className={inputCls} /></Field>
@@ -3009,6 +3009,18 @@ function ConsoleAttendees({ me, onSelfChange }) {
     } catch { alert("That didn't go through — check your connection."); }
     setBusy(false);
   };
+  const removePeople = async (emails) => {
+    const people = attendees.filter((x) => emails.includes(x.email));
+    if (!people.length) return;
+    if (me && emails.includes(me.email)) { alert("You can't remove your own account here."); return; }
+    const orgs = people.filter((x) => x.isOrganizer || x.is_organizer).length;
+    const names = people.slice(0, 5).map((x) => x.name || x.email).join(", ") + (people.length > 5 ? `, and ${people.length - 5} more` : "");
+    if (!window.confirm(`Remove ${people.length} attendee${people.length > 1 ? "s" : ""} from the event?\n\n${names}${orgs ? `\n\n${orgs} of them ${orgs > 1 ? "are organizers" : "is an organizer"}.` : ""}\n\nThey will disappear from the directory and will no longer be able to use the app. To add them back later, re-import them from the CSV.`)) return;
+    setBusy(true);
+    try { await api.removeAttendees(emails); setSelected((s) => s.filter((e) => !emails.includes(e))); setEditing(null); await load(); }
+    catch { alert("That didn't go through — check your connection and that the latest firestore.rules are published."); }
+    setBusy(false);
+  };
   const exportCsv = () => {
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const rows = [["email", "name", "company", "title", "linkedin", "groups", "organizer"], ...list.map((x) => [x.email, x.name, x.company, x.title, x.linkedin, (x.groups || []).join("; "), x.isOrganizer || x.is_organizer ? "yes" : ""])];
@@ -3033,10 +3045,11 @@ function ConsoleAttendees({ me, onSelfChange }) {
         {selected.length > 0 && (
           <div style={{ background: C.navy }} className="rounded-xl px-4 py-3 mb-4 flex items-center gap-3 flex-wrap sticky top-0 z-10 shadow-lg">
             <p className="text-white text-[13px] font-semibold">{selected.length} selected</p>
-            <input list="console-groups" value={bulkGroup} onChange={(e) => setBulkGroup(e.target.value)} placeholder="Group name" className="rounded-lg px-3 py-1.5 text-[13px] outline-none w-[220px]" />
+            <input list="console-groups" value={bulkGroup} onChange={(e) => setBulkGroup(e.target.value)} placeholder="Group name" style={{ background: "#fff", color: C.navy }} className="rounded-lg px-3 py-1.5 text-[13px] outline-none w-[220px]" />
             <datalist id="console-groups">{allGroups.map((g) => <option key={g} value={g} />)}</datalist>
             <button onClick={() => runBulk("add")} disabled={busy || !bulkGroup.trim()} style={{ background: C.blue }} className="text-white rounded-lg px-3.5 py-1.5 text-[13px] font-semibold disabled:opacity-50">Add to group</button>
-            <button onClick={() => runBulk("remove")} disabled={busy || !bulkGroup.trim()} className="bg-white rounded-lg px-3.5 py-1.5 text-[13px] font-semibold disabled:opacity-50" style={{ color: "#C0342C" }}>Remove from group</button>
+            <button onClick={() => runBulk("remove")} disabled={busy || !bulkGroup.trim()} className="bg-white rounded-lg px-3.5 py-1.5 text-[13px] font-semibold disabled:opacity-50" style={{ color: C.navy }}>Remove from group</button>
+            <button onClick={() => removePeople(selected)} disabled={busy} style={{ background: "#C0342C" }} className="text-white rounded-lg px-3.5 py-1.5 text-[13px] font-semibold disabled:opacity-50 flex items-center gap-1.5"><Trash2 size={13} /> Delete {selected.length} attendee{selected.length > 1 ? "s" : ""}</button>
             <button onClick={() => setSelected([])} className="text-[12.5px] font-semibold ml-auto" style={{ color: "#B9C4D6" }}>Clear selection</button>
           </div>
         )}
@@ -3059,7 +3072,7 @@ function ConsoleAttendees({ me, onSelfChange }) {
           </tbody>
         </TableCard>
       </div>
-      {editing && <AttendeeEditSheet attendee={editing} allGroups={allGroups} sessions={sessions} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
+      {editing && <AttendeeEditSheet attendee={editing} allGroups={allGroups} sessions={sessions} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} onDelete={me && editing.email === me.email ? null : () => removePeople([editing.email])} />}
     </>
   );
 }
