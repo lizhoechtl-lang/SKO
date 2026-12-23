@@ -3635,7 +3635,7 @@ function AdminConsole({ user, announcements, refreshAnnouncements, onSwitchToApp
             })}
           </nav>
           <div style={{ borderColor: "rgba(255,255,255,0.12)" }} className="border-t px-4 py-4 space-y-2">
-            <button onClick={onSwitchToApp} style={{ borderColor: "rgba(255,255,255,0.3)" }} className="w-full border rounded-lg px-3 py-2 text-white text-[12.5px] font-semibold flex items-center justify-center gap-2"><Smartphone size={14} /> View as attendee</button>
+            <button onClick={onSwitchToApp} title="Opens the attendee app in a separate window, live" style={{ borderColor: "rgba(255,255,255,0.3)" }} className="w-full border rounded-lg px-3 py-2 text-white text-[12.5px] font-semibold flex items-center justify-center gap-2"><Smartphone size={14} /> View as attendee</button>
             <div className="flex items-center justify-between gap-2">
               <p style={{ color: "#B9C4D6" }} className="text-[12px] truncate">{user.name}</p>
               <button onClick={onLogout} style={{ color: "#B9C4D6" }} className="text-[12px] font-semibold flex items-center gap-1 flex-shrink-0"><LogOut size={13} /> Sign out</button>
@@ -3677,6 +3677,17 @@ export default function App() {
   const [view, setView] = useState("home");
   const isDesktop = useIsDesktop();
   const [consoleMode, setConsoleMode] = useState(true);
+  // The attendee preview window is this same app opened with ?view=attendee: always the phone-style app.
+  const forcedAttendee = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === "attendee";
+  const openAttendeePreview = () => {
+    let w = null;
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.set("view", "attendee");
+      w = window.open(u.toString(), "uplift-attendee-preview", `popup=yes,width=430,height=900,left=${Math.max(0, window.screenX + 120)},top=${Math.max(0, window.screenY + 40)}`);
+    } catch {}
+    if (w) { try { w.focus(); } catch {} } else setConsoleMode(false); // pop-ups blocked: switch in this window instead
+  };
   const [itinerary, setItinerary] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
   const [selectedSession, setSelectedSession] = useState(null);
@@ -3865,12 +3876,12 @@ export default function App() {
     return <div style={{ background: C.navy, paddingTop: "env(safe-area-inset-top)" }} className="w-full h-dvh flex items-center justify-center"><p style={{ color: C.white }} className="text-[13px]">Loading…</p></div>;
   }
 
-  const showConsole = !!(user && user.isOrganizer && isDesktop && consoleMode);
+  const showConsole = !!(user && user.isOrganizer && isDesktop && consoleMode && !forcedAttendee);
 
   return (
     <div className="w-full min-h-dvh flex items-center justify-center bg-white sm:bg-[#DDE1E7]" style={{ fontFamily: APP_FONT }}>
       <style>{GLOBAL_CSS}</style>
-      {user && user.isOrganizer && isDesktop && !consoleMode && (
+      {user && user.isOrganizer && isDesktop && !consoleMode && !forcedAttendee && (
         <button onClick={() => setConsoleMode(true)} style={{ background: C.navy }} className="fixed top-4 left-4 z-[70] text-white rounded-lg px-3.5 py-2 text-[13px] font-semibold flex items-center gap-2 shadow-lg"><LayoutDashboard size={14} /> Back to admin console</button>
       )}
       <div className={showConsole ? "fixed inset-0 w-full flex flex-col overflow-hidden bg-white" : "fixed inset-0 sm:relative sm:inset-auto w-full sm:h-[90vh] sm:max-w-[420px] sm:max-h-[880px] flex flex-col overflow-hidden bg-white sm:rounded-[28px] sm:shadow-2xl"}>
@@ -3884,7 +3895,7 @@ export default function App() {
           <ContentContext.Provider value={{ sessions, speakers, days, venueSpots, eventConfig, contentLoading }}>
           <NetContext.Provider value={netValue}>
             {showConsole ? (
-              <AdminConsole user={user} announcements={announcements} refreshAnnouncements={loadAnnouncements} onSwitchToApp={() => setConsoleMode(false)} onLogout={handleLogout} onSelfChange={(v) => setUser((u) => ({ ...u, isOrganizer: v }))} />
+              <AdminConsole user={user} announcements={announcements} refreshAnnouncements={loadAnnouncements} onSwitchToApp={openAttendeePreview} onLogout={handleLogout} onSelfChange={(v) => setUser((u) => ({ ...u, isOrganizer: v }))} />
             ) : (<>
             {view === "home" && <HomeView user={user} announcements={announcements} setView={setView} openSession={openSession} itinerary={effectiveItinerary} goNetwork={goNetwork} openPolls={openPolls} goLivePoll={goLivePoll} />}
             {view === "agenda" && <AgendaView itinerary={effectiveItinerary} toggleSave={toggleSave} openSession={openSession} lockedIds={assignedSessionIds} />}
