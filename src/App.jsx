@@ -3686,7 +3686,8 @@ export default function App() {
       u.searchParams.set("view", "attendee");
       w = window.open(u.toString(), "uplift-attendee-preview", `popup=yes,width=430,height=900,left=${Math.max(0, window.screenX + 120)},top=${Math.max(0, window.screenY + 40)}`);
     } catch {}
-    if (w) { try { w.focus(); } catch {} } else setConsoleMode(false); // pop-ups blocked: switch in this window instead
+    if (w) { try { w.focus(); } catch {} }
+    else if (window.confirm("Your browser blocked the new window.\n\nTo open the attendee view in its own window, click the pop-up blocked icon in the address bar, choose \"Always allow pop-ups\" for this site, then click the button again.\n\nPress OK to switch THIS window to the attendee view instead, or Cancel to stay in the console.")) setConsoleMode(false);
   };
   const [itinerary, setItinerary] = useState([]);
   const [announcements, setAnnouncements] = useState([]);
