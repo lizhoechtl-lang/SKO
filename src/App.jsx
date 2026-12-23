@@ -3,7 +3,7 @@ import {
   Home, CalendarDays, Users, Radio, MoreHorizontal, MapPin, Clock, Heart,
   ChevronRight, ChevronLeft, Search, Bell, LogOut, Send, ThumbsUp,
   BarChart3, Plus, Check, Mic2, Coffee, Ship, PartyPopper, Mail,
-  ArrowRight, Sparkles, Building2, Star, Briefcase, Navigation, Shield, Lock, Trash2, MessageCircle, X, Edit3, Tag, ZoomIn, ZoomOut, Layers, ThumbsDown, Cloud, ExternalLink, BookOpen, Globe, LayoutDashboard, Download, Megaphone, Smartphone
+  ArrowRight, Sparkles, Building2, Star, Briefcase, Navigation, Shield, Lock, Trash2, MessageCircle, X, Edit3, Tag, ZoomIn, ZoomOut, Layers, ThumbsDown, Cloud, ExternalLink, BookOpen, Globe, LayoutDashboard, Download, Megaphone, Smartphone, HelpCircle
 } from "lucide-react";
 import { signInWithPassword, getCurrentUser, onAuthChange, signOut } from "./firebaseClient";
 import * as api from "./api";
@@ -3351,6 +3351,172 @@ function ConsoleAnnouncements({ user, announcements, refresh }) {
   );
 }
 
+
+/* ---- Live Q&A: moderation + on-screen presenter ---- */
+const QA_ANSWERED_KEY = "uplift_qa_answered";
+function loadAnswered() { try { return new Set(JSON.parse(localStorage.getItem(QA_ANSWERED_KEY) || "[]")); } catch { return new Set(); } }
+function saveAnswered(set) { try { localStorage.setItem(QA_ANSWERED_KEY, JSON.stringify([...set])); } catch {} }
+const qaTime = (q) => { const ms = (q.createdAt?.seconds || 0) * 1000; return ms ? new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : ""; };
+
+function QAPresent({ list, startId, label, onAnswered, onClose }) {
+  const [curId, setCurId] = useState(startId);
+  const [names, setNames] = useState(true);
+  const idx = Math.max(0, list.findIndex((q) => q.id === curId));
+  const cur = list[idx];
+  const go = (d) => { const n = list[Math.min(list.length - 1, Math.max(0, idx + d))]; if (n) setCurId(n.id); };
+  useEffect(() => {
+    const h = (e) => { if (e.key === "Escape") onClose(); else if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  });
+  const btn = { borderColor: "rgba(255,255,255,0.4)" };
+  return (
+    <div className="fixed inset-0 z-[90] flex flex-col" style={{ background: "linear-gradient(160deg,#0A1D37 0%,#0B3A6B 100%)", fontFamily: APP_FONT }}>
+      <div className="flex items-center justify-between px-12 pt-8 gap-4">
+        <div className="min-w-0">
+          <p style={{ color: "#8FB4E3" }} className="text-[14px] font-bold uppercase tracking-[0.16em]">RIB Uplift 2027 · Live Q&A</p>
+          <p style={{ color: "#9FB3CF" }} className="text-[14px] mt-1 truncate">{label}</p>
+        </div>
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <button onClick={() => setNames((v) => !v)} style={btn} className="border text-white rounded-lg px-3.5 py-2 text-[13px] font-semibold">Names: {names ? "on" : "off"}</button>
+          <button onClick={() => go(-1)} disabled={idx === 0} style={btn} className="border text-white rounded-lg px-3.5 py-2 text-[13px] font-semibold disabled:opacity-40"><ChevronLeft size={15} /></button>
+          <button onClick={() => go(1)} disabled={idx >= list.length - 1} style={btn} className="border text-white rounded-lg px-3.5 py-2 text-[13px] font-semibold disabled:opacity-40"><ChevronRight size={15} /></button>
+          {cur && <button onClick={() => { const nxt = list[idx + 1] || list[idx - 1]; onAnswered(cur.id); setCurId(nxt ? nxt.id : null); }} style={{ background: C.green }} className="text-white rounded-lg px-3.5 py-2 text-[13px] font-semibold flex items-center gap-1.5"><Check size={14} /> Answered, next</button>}
+          <button onClick={onClose} style={btn} className="border text-white rounded-lg px-3.5 py-2 text-[13px] font-semibold flex items-center gap-1.5"><X size={15} /> Exit (Esc)</button>
+        </div>
+      </div>
+      <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-16 py-6">
+        {!cur ? (
+          <p className="text-white text-center font-bold" style={{ fontSize: "clamp(28px,3.6vw,52px)" }}>No open questions right now.<br /><span style={{ color: "#8FB4E3", fontSize: "0.5em", fontWeight: 500 }}>Ask yours in the RIB Uplift app → Live</span></p>
+        ) : (
+          <div className="w-full max-w-[1200px] text-center">
+            <p className="text-white font-extrabold" style={{ fontSize: "clamp(30px,4.4vw,64px)", lineHeight: 1.2 }}>“{cur.question}”</p>
+            <p style={{ color: "#9FB3CF" }} className="mt-8 text-[22px] flex items-center justify-center gap-5">
+              {names && <span className="font-semibold text-white">{cur.name || cur.attendee_name || "Anonymous"}</span>}
+              <span className="flex items-center gap-2"><ThumbsUp size={20} /> {(cur.upvotes || []).length}</span>
+            </p>
+          </div>
+        )}
+      </div>
+      <div className="px-12 pb-8">
+        {list.length > 1 && <p style={{ color: "#8FB4E3" }} className="text-[12px] font-bold uppercase tracking-wide mb-2">Up next · {idx + 1} of {list.length}</p>}
+        <div className="flex gap-3 overflow-x-auto">
+          {list.map((q, i) => i === idx ? null : (
+            <button key={q.id} onClick={() => setCurId(q.id)} style={{ background: "rgba(255,255,255,0.08)", minWidth: 260, maxWidth: 320 }} className="rounded-xl px-4 py-3 text-left flex-shrink-0">
+              <p className="text-white text-[14px] line-clamp-2">{q.question}</p>
+              <p style={{ color: "#9FB3CF" }} className="text-[12px] mt-1.5 flex items-center gap-1.5"><ThumbsUp size={12} /> {(q.upvotes || []).length}</p>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ConsoleQA() {
+  const { sessions, days } = useContent();
+  const [allQs, setAllQs] = useState(null);
+  const [sessionId, setSessionId] = useState(null);
+  const [qa, setQa] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [sort, setSort] = useState("votes");
+  const [showAnswered, setShowAnswered] = useState(false);
+  const [answered, setAnswered] = useState(loadAnswered);
+  const [presentFrom, setPresentFrom] = useState(undefined); // undefined = closed, null = from top, id = start there
+
+  useEffect(() => (typeof api.subscribeAllQuestions === "function" ? api.subscribeAllQuestions(setAllQs) : undefined), []);
+
+  const counts = {};
+  (allQs || []).forEach((q) => { counts[q.sessionId] = (counts[q.sessionId] || 0) + 1; });
+  const withQs = Object.keys(counts).sort((x, y) => counts[y] - counts[x]);
+  const activeId = sessionId || withQs[0] || EVENT_SESSION_ID;
+
+  const loadQa = useCallback(async () => { try { setQa(await api.getQuestions(activeId)); } catch {} setLoading(false); }, [activeId]);
+  useEffect(() => {
+    setLoading(true); setQa([]);
+    loadQa();
+    const unsub = api.subscribeQuestions(activeId, loadQa);
+    const t = setInterval(loadQa, 8000); // picks up new upvotes too
+    return () => { unsub && unsub(); clearInterval(t); };
+  }, [activeId, loadQa]);
+
+  const markAnswered = (id, on = true) => setAnswered((s) => { const n = new Set(s); on ? n.add(id) : n.delete(id); saveAnswered(n); return n; });
+  const remove = async (q) => {
+    if (!window.confirm("Delete this question for everyone?")) return;
+    try { await api.deleteQuestion(q.id); await loadQa(); } catch { alert(typeof api.deleteQuestion !== "function" ? "Deleting needs qa_delete_function.js pasted into src/api.js." : "Couldn't delete - check your connection and that the latest firestore.rules are published."); }
+  };
+  const sorted = [...qa].sort((x, y) => sort === "votes" ? ((y.upvotes || []).length - (x.upvotes || []).length) || ((x.createdAt?.seconds || 0) - (y.createdAt?.seconds || 0)) : (y.createdAt?.seconds || 0) - (x.createdAt?.seconds || 0));
+  const open = sorted.filter((q) => !answered.has(q.id));
+  const shown = showAnswered ? sorted : open;
+  const label = sessionLabelFor(sessions, days, activeId);
+  const pickable = [...sessions].filter((s) => s.track !== "Social").sort((x, y) => (x.date + x.start).localeCompare(y.date + y.start));
+
+  return (
+    <>
+      <PageHeader title="Live Q&A" subtitle="Moderate attendee questions and show them on the big screen.">
+        <button onClick={() => setPresentFrom(null)} style={{ background: C.navy }} className={btnPrimary()}><Radio size={14} /> Present on screen</button>
+      </PageHeader>
+      <div className="flex-1 min-h-0 flex" style={{ background: C.bg }}>
+        <div style={{ borderColor: C.cloud, width: 380 }} className="border-r bg-white overflow-y-auto flex-shrink-0 px-4 py-4">
+          <p style={{ color: C.slate }} className="text-[10.5px] font-bold uppercase tracking-wide mb-1.5 px-1">Sessions with questions</p>
+          {allQs === null && typeof api.subscribeAllQuestions === "function" && <p style={{ color: C.slate }} className="text-[12.5px] px-1 mb-3">Loading…</p>}
+          {allQs !== null && withQs.length === 0 && <p style={{ color: C.slate }} className="text-[12.5px] px-1 mb-3">No questions asked yet.</p>}
+          <div className="space-y-1.5 mb-5">
+            {withQs.map((sid) => {
+              const on = sid === activeId;
+              return (
+                <button key={sid} onClick={() => setSessionId(sid)} style={{ borderColor: on ? C.blue : C.cloud, background: on ? C.blue + "0D" : C.white }} className="w-full border rounded-xl px-3 py-2.5 text-left flex items-start gap-2.5">
+                  <span style={{ color: C.navy }} className="text-[12.5px] font-semibold flex-1 line-clamp-2">{sessionLabelFor(sessions, days, sid)}</span>
+                  <span style={{ background: C.blue, color: "#fff" }} className="text-[11px] font-bold rounded-full px-2 py-0.5 flex-shrink-0">{counts[sid]}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p style={{ color: C.slate }} className="text-[10.5px] font-bold uppercase tracking-wide mb-1.5 px-1">Open another session</p>
+          <select value={activeId} onChange={(e) => setSessionId(e.target.value)} style={{ borderColor: C.cloud }} className="w-full border rounded-lg px-2.5 py-2 text-[12.5px] bg-white outline-none">
+            <option value={EVENT_SESSION_ID}>Whole event</option>
+            {pickable.map((s) => <option key={s.id} value={s.id}>{dayInfo(days, s.day).label} · {s.start} — {s.title}</option>)}
+          </select>
+        </div>
+        <div className="flex-1 min-w-0 overflow-y-auto px-8 py-6">
+          <div className="max-w-[860px]">
+            <div className="flex items-center gap-3 mb-4 flex-wrap">
+              <h2 style={{ color: C.navy }} className="font-bold text-[18px] flex-1 min-w-0">{label}</h2>
+              <span style={{ color: C.slate }} className="text-[12.5px]">{open.length} open · {qa.filter((q) => answered.has(q.id)).length} answered</span>
+              <GroupChip label="Most votes" active={sort === "votes"} onClick={() => setSort("votes")} />
+              <GroupChip label="Newest" active={sort === "new"} onClick={() => setSort("new")} />
+              <label style={{ color: C.slate }} className="text-[12.5px] flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={showAnswered} onChange={(e) => setShowAnswered(e.target.checked)} /> Show answered</label>
+            </div>
+            {loading && qa.length === 0 && <p style={{ color: C.slate }} className="text-[13px] py-6">Loading…</p>}
+            {!loading && shown.length === 0 && <p style={{ color: C.slate }} className="text-[13px] py-8 text-center">{qa.length ? "All questions are answered." : "No questions for this session yet."}</p>}
+            <div className="space-y-3">
+              {shown.map((q) => {
+                const done = answered.has(q.id);
+                return (
+                  <div key={q.id} style={{ borderColor: C.cloud, opacity: done ? 0.6 : 1 }} className="bg-white border rounded-2xl p-5 flex gap-4">
+                    <div className="flex flex-col items-center flex-shrink-0 w-12"><ThumbsUp size={16} color={C.blue} /><span style={{ color: C.navy }} className="text-[18px] font-bold mt-1">{(q.upvotes || []).length}</span></div>
+                    <div className="min-w-0 flex-1">
+                      <p style={{ color: C.navy }} className="text-[15.5px] font-semibold leading-snug">{q.question}</p>
+                      <p style={{ color: C.slate }} className="text-[12px] mt-1.5">{q.name || q.attendee_name || "Unknown"} · {qaTime(q)}</p>
+                      <div className="flex gap-2 mt-3 flex-wrap">
+                        <button onClick={() => setPresentFrom(q.id)} style={{ background: C.navy }} className="text-white rounded-lg px-3 py-1.5 text-[12px] font-semibold flex items-center gap-1.5"><Radio size={12} /> Show on screen</button>
+                        <button onClick={() => markAnswered(q.id, !done)} style={{ borderColor: C.cloud, color: done ? C.slate : C.green }} className="border rounded-lg px-3 py-1.5 text-[12px] font-semibold flex items-center gap-1.5"><Check size={12} /> {done ? "Mark as open" : "Mark answered"}</button>
+                        <button onClick={() => remove(q)} style={{ borderColor: C.cloud, color: "#C0342C" }} className="border rounded-lg px-3 py-1.5 text-[12px] font-semibold flex items-center gap-1.5 ml-auto"><Trash2 size={12} /> Delete</button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <p style={{ color: C.slate }} className="text-[11.5px] mt-5 leading-snug">“Answered” is remembered in this browser only and just hides the question from your list and the big-screen view. Attendees still see it in the app. Use Delete to remove a question for everyone.</p>
+          </div>
+        </div>
+      </div>
+      {presentFrom !== undefined && <QAPresent list={open} startId={presentFrom || open[0]?.id} label={label} onAnswered={(id) => markAnswered(id, true)} onClose={() => setPresentFrom(undefined)} />}
+    </>
+  );
+}
+
 function ConsoleMessages({ user }) {
   const [thread, setThread] = useState(null);
   return (
@@ -3379,6 +3545,7 @@ function AdminConsole({ user, announcements, refreshAnnouncements, onSwitchToApp
     { id: "attendees", label: "Attendees & Groups", icon: Users },
     { id: "venue", label: "Venue & Guide", icon: MapPin },
     { id: "polls", label: "Live polls", icon: BarChart3 },
+    { id: "qa", label: "Live Q&A", icon: HelpCircle },
     { id: "announcements", label: "Announcements", icon: Megaphone },
     { id: "messages", label: "Messages", icon: MessageCircle },
   ];
@@ -3416,6 +3583,7 @@ function AdminConsole({ user, announcements, refreshAnnouncements, onSwitchToApp
           {sec === "attendees" && <ConsoleAttendees me={user} onSelfChange={onSelfChange} />}
           {sec === "venue" && <><PageHeader title="Venue & Guide" subtitle="Hotel details, welcome note, floor plans and location cards." /><VenueBuilderView user={user} wide /></>}
           {sec === "polls" && <ConsolePolls user={user} polls={polls} />}
+          {sec === "qa" && <ConsoleQA />}
           {sec === "announcements" && <ConsoleAnnouncements user={user} announcements={announcements} refresh={refreshAnnouncements} />}
           {sec === "messages" && <><PageHeader title="Messages" subtitle="Conversations with attendees" /><ConsoleMessages user={user} /></>}
           {(polls || []).filter((p) => p.status === "open").map((p) => <PollPublisher key={p.id} poll={p} />)}

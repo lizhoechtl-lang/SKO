@@ -532,3 +532,9 @@ export async function addGroupToAttendees(emails, group) {
 export async function removeGroupFromAttendees(emails, group) {
   await Promise.all(emails.map((e) => updateDoc(doc(db, "attendees", e), { groups: arrayRemove(group) })));
 }
+// APPEND to the end of src/api.js (collection and onSnapshot are already imported there).
+
+// Organizer console: live feed of ALL Q&A questions (used for the per-session question counts).
+export function subscribeAllQuestions(onChange) {
+  return onSnapshot(collection(db, "qaQuestions"), (snap) => onChange(snap.docs.map((d) => ({ id: d.id, ...d.data() }))));
+}
