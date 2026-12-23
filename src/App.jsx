@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, createContext, useContext } from "react";
+import { createPortal } from "react-dom";
 import {
   Home, CalendarDays, Users, Radio, MoreHorizontal, MapPin, Clock, Heart,
   ChevronRight, ChevronLeft, Search, Bell, LogOut, Send, ThumbsUp,
@@ -3185,13 +3186,52 @@ function BigResults({ poll, results, dark, scale = 1 }) {
   );
 }
 
+const PresentWinCtx = createContext(null);
+
+// Opens the presenter in its OWN browser window (drag it to the projector) while the console stays usable.
+// The popup shares this app's live data, so it updates in real time. If the browser blocks popups,
+// it falls back to a full-screen overlay in this window.
+function PresentWindow({ children, onClose, title = "RIB Uplift – Presenter" }) {
+  const [pw, setPw] = useState(null);
+  const [blocked, setBlocked] = useState(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    let w = null;
+    try { w = window.open("", "uplift-presenter", "popup=yes,width=1280,height=720,left=80,top=60"); } catch {}
+    if (!w) { setBlocked(true); return; }
+    w.document.head.innerHTML = "";
+    w.document.body.innerHTML = "";
+    document.querySelectorAll('style, link[rel="stylesheet"]').forEach((n) => {
+      const c = n.cloneNode(true);
+      if (n.href) c.setAttribute("href", n.href);
+      w.document.head.appendChild(c);
+    });
+    w.document.title = title;
+    w.document.body.style.margin = "0";
+    const mount = w.document.createElement("div");
+    mount.id = "root";
+    w.document.body.appendChild(mount);
+    setPw({ w, mount });
+    const onHide = () => closeRef.current();
+    w.addEventListener("pagehide", onHide);
+    const t = setInterval(() => { if (w.closed) { clearInterval(t); closeRef.current(); } }, 700);
+    try { w.focus(); } catch {}
+    return () => { clearInterval(t); try { w.removeEventListener("pagehide", onHide); w.close(); } catch {} };
+  }, []);
+  if (blocked) return <PresentWinCtx.Provider value={null}>{children}</PresentWinCtx.Provider>;
+  if (!pw) return null;
+  return createPortal(<PresentWinCtx.Provider value={pw.w}>{children}</PresentWinCtx.Provider>, pw.mount);
+}
+
 function PollPresent({ poll, results, label, onClose, onToggleStatus, busy }) {
   const { eventConfig } = useContent();
+  const pwin = useContext(PresentWinCtx) || window;
   useEffect(() => {
     const h = (e) => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [onClose]);
+    pwin.addEventListener("keydown", h);
+    return () => pwin.removeEventListener("keydown", h);
+  }, [onClose, pwin]);
   const open = poll.status === "open";
   return (
     <div className="fixed inset-0 z-[90] flex flex-col" style={{ background: "linear-gradient(160deg,#0A1D37 0%,#0B3A6B 100%)", fontFamily: APP_FONT }}>
@@ -3217,16 +3257,14 @@ function PollPresent({ poll, results, label, onClose, onToggleStatus, busy }) {
   );
 }
 
-function PollStage({ poll, sessions, days, onEdit, onDeleted }) {
+function PollStage({ poll, sessions, days, onEdit, onDeleted, onPresent }) {
   const [responses, setResponses] = useState([]);
   const [busy, setBusy] = useState(false);
-  const [presenting, setPresenting] = useState(false);
   useEffect(() => api.subscribePollResponses(poll.id, setResponses), [poll.id]);
   const results = useMemo(() => aggregatePoll(poll, responses), [poll, responses]);
   const act = async (fn) => { setBusy(true); try { await fn(); } catch { alert("That didn't go through — check your connection."); } setBusy(false); };
   const open = () => act(() => api.setPollStatus(poll.id, "open"));
   const close = () => act(() => api.setPollStatus(poll.id, "closed", poll.resultsMode === "hidden" ? undefined : results));
-  const toggle = poll.status === "open" ? close : open;
   const remove = () => { if (window.confirm("Delete this poll and all its responses?")) act(async () => { await api.deletePoll(poll.id); onDeleted(); }); };
   const statusColor = poll.status === "open" ? C.green : poll.status === "closed" ? C.slate : C.amber;
   const label = sessionLabelFor(sessions, days, poll.sessionId);
@@ -3238,7 +3276,7 @@ function PollStage({ poll, sessions, days, onEdit, onDeleted }) {
           <span style={{ background: statusColor + "18", color: statusColor }} className="text-[11px] font-bold rounded-full px-2.5 py-1 uppercase tracking-wide">{poll.status}</span>
           <span style={{ color: C.slate }} className="text-[12.5px]">{POLL_KINDS.find((k) => k[0] === poll.kind)?.[1]} · {label}</span>
           <div className="flex-1" />
-          <button onClick={() => setPresenting(true)} style={{ background: C.navy }} className={btnPrimary()}><Radio size={14} /> Present on screen</button>
+          <button onClick={() => onPresent(poll.id)} style={{ background: C.navy }} className={btnPrimary()}><Radio size={14} /> Present in new window</button>
           {poll.status !== "open" && <button onClick={open} disabled={busy} style={{ background: C.green }} className={btnPrimary()}>{poll.status === "closed" ? "Reopen" : "Open poll"}</button>}
           {poll.status === "open" && <button onClick={close} disabled={busy} style={{ background: C.amber }} className={btnPrimary()}>Close poll</button>}
           {poll.status !== "open" && <button onClick={onEdit} title="Edit" style={{ borderColor: C.cloud }} className="border rounded-lg p-2"><Edit3 size={15} color={C.slate} /></button>}
@@ -3248,12 +3286,40 @@ function PollStage({ poll, sessions, days, onEdit, onDeleted }) {
         <p style={{ color: C.slate }} className="text-[12.5px] mb-6">{modeText}</p>
         <BigResults poll={poll} results={results} scale={1.1} />
       </div>
-      {presenting && <PollPresent poll={poll} results={results} label={label} onClose={() => setPresenting(false)} onToggleStatus={toggle} busy={busy} />}
     </div>
   );
 }
 
-function ConsolePolls({ user, polls }) {
+function PollPresenter({ poll, onClose }) {
+  const { sessions, days } = useContent();
+  const [responses, setResponses] = useState([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => (poll ? api.subscribePollResponses(poll.id, setResponses) : undefined), [poll?.id]);
+  const results = useMemo(() => (poll ? aggregatePoll(poll, responses) : null), [poll, responses]);
+  if (!poll) return null;
+  const toggle = async () => {
+    setBusy(true);
+    try { poll.status === "open" ? await api.setPollStatus(poll.id, "closed", poll.resultsMode === "hidden" ? undefined : results) : await api.setPollStatus(poll.id, "open"); } catch { alert("That didn't go through — check your connection."); }
+    setBusy(false);
+  };
+  return <PollPresent poll={poll} results={results} label={sessionLabelFor(sessions, days, poll.sessionId)} onClose={onClose} onToggleStatus={toggle} busy={busy} />;
+}
+
+function QAPresenter({ sessionId, startId, answered, markAnswered, onClose }) {
+  const { sessions, days } = useContent();
+  const [qa, setQa] = useState([]);
+  const load = useCallback(async () => { try { setQa(await api.getQuestions(sessionId)); } catch {} }, [sessionId]);
+  useEffect(() => {
+    load();
+    const unsub = api.subscribeQuestions(sessionId, load);
+    const t = setInterval(load, 6000);
+    return () => { unsub && unsub(); clearInterval(t); };
+  }, [sessionId, load]);
+  const list = [...qa].filter((q) => !answered.has(q.id)).sort((x, y) => ((y.upvotes || []).length - (x.upvotes || []).length) || ((x.createdAt?.seconds || 0) - (y.createdAt?.seconds || 0)));
+  return <QAPresent list={list} startId={startId || list[0]?.id} label={sessionLabelFor(sessions, days, sessionId)} onAnswered={(id) => markAnswered(id, true)} onClose={onClose} />;
+}
+
+function ConsolePolls({ user, polls, onPresent }) {
   const { sessions, days } = useContent();
   const [editing, setEditing] = useState(undefined);
   const [selectedId, setSelectedId] = useState(null);
@@ -3291,7 +3357,7 @@ function ConsolePolls({ user, polls }) {
           ))}
         </div>
         {selected
-          ? <PollStage key={selected.id} poll={selected} sessions={sessions} days={days} onEdit={() => setEditing(selected)} onDeleted={() => setSelectedId(null)} />
+          ? <PollStage key={selected.id} poll={selected} sessions={sessions} days={days} onEdit={() => setEditing(selected)} onDeleted={() => setSelectedId(null)} onPresent={onPresent} />
           : <div className="flex-1 flex items-center justify-center"><p style={{ color: C.slate }} className="text-[13px]">Select or create a poll.</p></div>}
       </div>
       {editing !== undefined && <PollForm poll={editing} sessions={sessions} days={days} user={user} onClose={() => setEditing(undefined)} />}
@@ -3361,13 +3427,14 @@ const qaTime = (q) => { const ms = (q.createdAt?.seconds || 0) * 1000; return ms
 function QAPresent({ list, startId, label, onAnswered, onClose }) {
   const [curId, setCurId] = useState(startId);
   const [names, setNames] = useState(true);
+  const pwin = useContext(PresentWinCtx) || window;
   const idx = Math.max(0, list.findIndex((q) => q.id === curId));
   const cur = list[idx];
   const go = (d) => { const n = list[Math.min(list.length - 1, Math.max(0, idx + d))]; if (n) setCurId(n.id); };
   useEffect(() => {
     const h = (e) => { if (e.key === "Escape") onClose(); else if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1); };
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
+    pwin.addEventListener("keydown", h);
+    return () => pwin.removeEventListener("keydown", h);
   });
   const btn = { borderColor: "rgba(255,255,255,0.4)" };
   return (
@@ -3413,7 +3480,7 @@ function QAPresent({ list, startId, label, onAnswered, onClose }) {
   );
 }
 
-function ConsoleQA() {
+function ConsoleQA({ answered, markAnswered, onPresent }) {
   const { sessions, days } = useContent();
   const [allQs, setAllQs] = useState(null);
   const [sessionId, setSessionId] = useState(null);
@@ -3421,8 +3488,6 @@ function ConsoleQA() {
   const [loading, setLoading] = useState(false);
   const [sort, setSort] = useState("votes");
   const [showAnswered, setShowAnswered] = useState(false);
-  const [answered, setAnswered] = useState(loadAnswered);
-  const [presentFrom, setPresentFrom] = useState(undefined); // undefined = closed, null = from top, id = start there
 
   useEffect(() => (typeof api.subscribeAllQuestions === "function" ? api.subscribeAllQuestions(setAllQs) : undefined), []);
 
@@ -3440,7 +3505,6 @@ function ConsoleQA() {
     return () => { unsub && unsub(); clearInterval(t); };
   }, [activeId, loadQa]);
 
-  const markAnswered = (id, on = true) => setAnswered((s) => { const n = new Set(s); on ? n.add(id) : n.delete(id); saveAnswered(n); return n; });
   const remove = async (q) => {
     if (!window.confirm("Delete this question for everyone?")) return;
     try { await api.deleteQuestion(q.id); await loadQa(); } catch { alert(typeof api.deleteQuestion !== "function" ? "Deleting needs qa_delete_function.js pasted into src/api.js." : "Couldn't delete - check your connection and that the latest firestore.rules are published."); }
@@ -3454,7 +3518,7 @@ function ConsoleQA() {
   return (
     <>
       <PageHeader title="Live Q&A" subtitle="Moderate attendee questions and show them on the big screen.">
-        <button onClick={() => setPresentFrom(null)} style={{ background: C.navy }} className={btnPrimary()}><Radio size={14} /> Present on screen</button>
+        <button onClick={() => onPresent({ type: "qa", sessionId: activeId, startId: null })} style={{ background: C.navy }} className={btnPrimary()}><Radio size={14} /> Present in new window</button>
       </PageHeader>
       <div className="flex-1 min-h-0 flex" style={{ background: C.bg }}>
         <div style={{ borderColor: C.cloud, width: 380 }} className="border-r bg-white overflow-y-auto flex-shrink-0 px-4 py-4">
@@ -3499,7 +3563,7 @@ function ConsoleQA() {
                       <p style={{ color: C.navy }} className="text-[15.5px] font-semibold leading-snug">{q.question}</p>
                       <p style={{ color: C.slate }} className="text-[12px] mt-1.5">{q.name || q.attendee_name || "Unknown"} · {qaTime(q)}</p>
                       <div className="flex gap-2 mt-3 flex-wrap">
-                        <button onClick={() => setPresentFrom(q.id)} style={{ background: C.navy }} className="text-white rounded-lg px-3 py-1.5 text-[12px] font-semibold flex items-center gap-1.5"><Radio size={12} /> Show on screen</button>
+                        <button onClick={() => onPresent({ type: "qa", sessionId: activeId, startId: q.id })} style={{ background: C.navy }} className="text-white rounded-lg px-3 py-1.5 text-[12px] font-semibold flex items-center gap-1.5"><Radio size={12} /> Show on screen</button>
                         <button onClick={() => markAnswered(q.id, !done)} style={{ borderColor: C.cloud, color: done ? C.slate : C.green }} className="border rounded-lg px-3 py-1.5 text-[12px] font-semibold flex items-center gap-1.5"><Check size={12} /> {done ? "Mark as open" : "Mark answered"}</button>
                         <button onClick={() => remove(q)} style={{ borderColor: C.cloud, color: "#C0342C" }} className="border rounded-lg px-3 py-1.5 text-[12px] font-semibold flex items-center gap-1.5 ml-auto"><Trash2 size={12} /> Delete</button>
                       </div>
@@ -3512,7 +3576,6 @@ function ConsoleQA() {
           </div>
         </div>
       </div>
-      {presentFrom !== undefined && <QAPresent list={open} startId={presentFrom || open[0]?.id} label={label} onAnswered={(id) => markAnswered(id, true)} onClose={() => setPresentFrom(undefined)} />}
     </>
   );
 }
@@ -3538,6 +3601,9 @@ function AdminConsole({ user, announcements, refreshAnnouncements, onSwitchToApp
   const [polls, setPolls] = useState(null);
   useEffect(() => api.subscribeAllPolls(setPolls), []);
   const openPollCount = (polls || []).filter((p) => p.status === "open").length;
+  const [present, setPresent] = useState(null); // { type: "poll", pollId } | { type: "qa", sessionId, startId }
+  const [answered, setAnswered] = useState(loadAnswered);
+  const markAnswered = (id, on = true) => setAnswered((s) => { const n = new Set(s); on ? n.add(id) : n.delete(id); saveAnswered(n); return n; });
   const items = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
     { id: "agenda", label: "Agenda", icon: CalendarDays },
@@ -3582,11 +3648,18 @@ function AdminConsole({ user, announcements, refreshAnnouncements, onSwitchToApp
           {sec === "speakers" && <ConsoleSpeakers />}
           {sec === "attendees" && <ConsoleAttendees me={user} onSelfChange={onSelfChange} />}
           {sec === "venue" && <><PageHeader title="Venue & Guide" subtitle="Hotel details, welcome note, floor plans and location cards." /><VenueBuilderView user={user} wide /></>}
-          {sec === "polls" && <ConsolePolls user={user} polls={polls} />}
-          {sec === "qa" && <ConsoleQA />}
+          {sec === "polls" && <ConsolePolls user={user} polls={polls} onPresent={(pollId) => setPresent({ type: "poll", pollId })} />}
+          {sec === "qa" && <ConsoleQA answered={answered} markAnswered={markAnswered} onPresent={setPresent} />}
           {sec === "announcements" && <ConsoleAnnouncements user={user} announcements={announcements} refresh={refreshAnnouncements} />}
           {sec === "messages" && <><PageHeader title="Messages" subtitle="Conversations with attendees" /><ConsoleMessages user={user} /></>}
           {(polls || []).filter((p) => p.status === "open").map((p) => <PollPublisher key={p.id} poll={p} />)}
+          {present && (
+            <PresentWindow onClose={() => setPresent(null)}>
+              {present.type === "poll"
+                ? <PollPresenter poll={(polls || []).find((p) => p.id === present.pollId)} onClose={() => setPresent(null)} />
+                : <QAPresenter sessionId={present.sessionId} startId={present.startId} answered={answered} markAnswered={markAnswered} onClose={() => setPresent(null)} />}
+            </PresentWindow>
+          )}
         </main>
       </div>
     </DrawerCtx.Provider>
