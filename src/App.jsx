@@ -92,6 +92,40 @@ function Avatar({ initials, color, size = 40, photo }) {
   if (photo) return <img src={photo} alt="" style={{ width: size, height: size, borderRadius: "50%", objectFit: "cover" }} className="flex-shrink-0" />;
   return <div style={{ width: size, height: size, borderRadius: "50%", background: color, color: C.white, fontSize: size * 0.36, fontWeight: 700 }} className="flex items-center justify-center flex-shrink-0">{initials}</div>;
 }
+/* ---------------------------------------------------------------------- */
+/*  GLOBAL MOBILE RULES — keep layout identical across phones              */
+/* ---------------------------------------------------------------------- */
+const GLOBAL_CSS = `
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* Pin the document itself: the app scrolls inside its own panels, so the page must never scroll, zoom-shift or resize on its own
+   (this is what made iPhone home-screen apps start zoomed/short until the first scroll). */
+html, body { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; overflow: hidden; touch-action: manipulation; background: #fff; }
+#root { height: 100%; width: 100%; }
+body { margin: 0; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+*, *::before, *::after { box-sizing: border-box; }
+button, input, select, textarea { font-family: inherit; }
+input, select, textarea { min-width: 0; max-width: 100%; }
+img { max-width: 100%; }
+p, h1, h2, h3, span, a { overflow-wrap: break-word; }
+/* iOS zooms the whole page when an input under 16px gets focus; stop that on touch devices */
+@media (pointer: coarse) { input, select, textarea { font-size: 16px !important; } }
+/* very short screens (small phones, landscape): drop decorative copy so forms stay reachable */
+@media (max-height: 680px) { .hide-short { display: none !important; } }
+/* older browsers without dynamic-viewport units */
+@supports not (height: 100dvh) { .h-dvh { height: 100vh; } .min-h-dvh { min-height: 100vh; } }
+`;
+const APP_FONT = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+// Loads Inter on every device so text widths are identical everywhere (phones otherwise fall back to different system fonts).
+function useAppFont() {
+  useEffect(() => {
+    if (document.getElementById("app-font-inter")) return;
+    const pre = document.createElement("link"); pre.rel = "preconnect"; pre.href = "https://fonts.gstatic.com"; pre.crossOrigin = "anonymous";
+    const l = document.createElement("link"); l.id = "app-font-inter"; l.rel = "stylesheet";
+    l.href = "https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap";
+    document.head.appendChild(pre); document.head.appendChild(l);
+  }, []);
+}
+
 function WorldArcBg() {
   return (
     <svg viewBox="0 0 400 200" className="absolute inset-0 w-full h-full" preserveAspectRatio="xMidYMid slice" style={{ opacity: 0.35 }}>
@@ -134,28 +168,28 @@ function LoginScreen() {
   };
 
   return (
-    <div className="h-full flex flex-col" style={{ background: C.navy, paddingTop: "env(safe-area-inset-top)" }}>
-      <div className="relative overflow-hidden px-7 pt-14 pb-10 flex-shrink-0" style={{ backgroundColor: C.navy, backgroundImage: "url(/images/hero.jpg)", backgroundSize: "cover", backgroundPosition: "72% 100%" }}>
+    <div className="h-full flex flex-col overflow-y-auto" style={{ background: C.navy, paddingTop: "env(safe-area-inset-top)" }}>
+      <div className="relative overflow-hidden px-7 pb-8 flex-shrink-0" style={{ paddingTop: "clamp(20px, 5vh, 56px)", backgroundColor: C.navy, backgroundImage: "url(/images/hero.jpg)", backgroundSize: "cover", backgroundPosition: "72% 100%" }}>
         <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(10,29,55,0.78) 0%, rgba(10,29,55,0.4) 60%, rgba(10,29,55,0.2) 100%)" }} />
         <div className="relative">
           <div className="flex items-center gap-2 mb-6">
             <img src="/icons/logo-mark-white.png" alt="" style={{ width: 30, height: 30 }} />
             <span style={{ color: C.white, fontWeight: 800, fontSize: 20, letterSpacing: "0.02em" }}>RIB Uplift</span>
           </div>
-          <h1 style={{ color: C.white, fontWeight: 800, fontSize: 28, lineHeight: 1.15 }}>Global Revenue<br />Summit <span style={{ color: "#7EC1F5" }}>2027</span></h1>
+          <h1 style={{ color: C.white, fontWeight: 800, fontSize: "min(28px, 7.4vw)", lineHeight: 1.15 }}>Global Revenue<br />Summit <span style={{ color: "#7EC1F5" }}>2027</span></h1>
           <div className="mt-3"><Eyebrow color="#7EC1F5">Istanbul</Eyebrow></div>
-          <p style={{ color: C.white, fontWeight: 900, fontSize: "min(38px, 10.5vw)", lineHeight: 0.98, letterSpacing: "-0.01em", textTransform: "uppercase" }} className="mt-6">Uplift what's<br /><span style={{ color: C.blue }}>possible.</span></p>
-          <p style={{ color: C.white, fontSize: 13.5, lineHeight: 1.45 }} className="mt-4">Look higher. Think bigger. Connect stronger. Execute better.<br /><strong style={{ fontWeight: 700 }}>And lift what's possible, together.</strong></p>
+          <p style={{ color: C.white, fontWeight: 900, fontSize: "min(38px, 10.5vw)", lineHeight: 0.98, letterSpacing: "-0.01em", textTransform: "uppercase" }} className="mt-6">Uplift what's<br /><span style={{ color: "#3D9BE9", textShadow: "0 1px 12px rgba(10,29,55,0.6)" }}>possible.</span></p>
+          <p style={{ color: C.white, fontSize: 13.5, lineHeight: 1.45 }} className="mt-4 hide-short">Look higher. Think bigger. Connect stronger. Execute better.<br /><strong style={{ fontWeight: 700 }}>And lift what's possible, together.</strong></p>
         </div>
       </div>
 
-      <div className="flex-1 bg-white rounded-t-[28px] px-7 pt-8 pb-8 flex flex-col overflow-y-auto">
+      <div className="flex-1 bg-white rounded-t-[28px] px-7 pt-8 pb-8 flex flex-col flex-shrink-0">
         <p style={{ color: C.navy }} className="font-semibold text-[15px] mb-1">Welcome, delegate.</p>
         <p style={{ color: C.slate }} className="text-[13px] mb-6">Sign in with your registration email and the Summit password from your confirmation.</p>
 
         <label style={{ color: C.slate }} className="text-[11px] font-semibold uppercase tracking-wide mb-1 block">Work email</label>
-        <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="firstname.surname@rib-software.com" type="email"
-          style={{ borderColor: C.cloud }} className="w-full border rounded-xl px-3.5 py-2.5 text-[14px] mb-4 outline-none" onKeyDown={(e) => e.key === "Enter" && submit()} />
+        <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="firstname.surname@rib-software.com" type="email" autoCapitalize="none" autoCorrect="off" autoComplete="email"
+          style={{ borderColor: C.cloud, letterSpacing: "-0.02em" }} className="w-full border rounded-xl px-3.5 py-2.5 text-[14px] mb-4 outline-none" onKeyDown={(e) => e.key === "Enter" && submit()} />
 
         <label style={{ color: C.slate }} className="text-[11px] font-semibold uppercase tracking-wide mb-1 block">Password</label>
         <div className="relative mb-2">
@@ -1126,9 +1160,9 @@ function VenueView() {
     <div className="flex-1 flex flex-col min-h-0">
       <AppBar title="Venue & Map" />
       <div className="flex-1 overflow-y-auto" style={{ background: C.bg }}>
-        <div className="relative overflow-hidden mx-4 mt-4 rounded-2xl" style={{ backgroundColor: C.navy, backgroundImage: "url(/images/hero.jpg)", backgroundSize: "cover", backgroundPosition: "72% 100%", height: 150 }}>
+        <div className="relative overflow-hidden mx-4 mt-4 rounded-2xl" style={{ backgroundColor: C.navy, backgroundImage: "url(/images/hero.jpg)", backgroundSize: "cover", backgroundPosition: "72% 100%", minHeight: 150 }}>
           <div className="absolute inset-0" style={{ background: "linear-gradient(180deg, rgba(10,29,55,0.15) 0%, rgba(10,29,55,0.55) 55%, rgba(10,29,55,0.85) 100%)" }} />
-          <div className="relative h-full flex flex-col justify-end p-4">
+          <div className="relative flex flex-col justify-end p-4 pt-14" style={{ minHeight: 150 }}>
             <p style={{ color: C.white }} className="font-bold text-[15px]">{eventConfig.hotelName || ""}</p>
             <p style={{ color: "#B9C4D6" }} className="text-[12px]">{eventConfig.hotelAddress || ""}</p>
             <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(eventConfig.mapQuery || eventConfig.hotelName || "")}`} target="_blank" rel="noopener noreferrer" style={{ background: C.blue }} className="mt-2.5 self-start text-white text-[11.5px] font-semibold rounded-lg px-3 py-1.5 flex items-center gap-1.5">
@@ -2038,7 +2072,7 @@ function MoreView({ setView, user, onLogout }) {
       { id: "pollBuilder", label: "Poll Builder", icon: BarChart3 },
       { id: "allowlist", label: "Manage Allowlist", icon: Shield },
       { id: "organizers", label: "Manage Organizers", icon: Star },
-      { id: "groups", label: "Manage Groups", icon: Tag },
+      { id: "groups", label: "Manage Attendees & Groups", icon: Tag },
       { id: "inbox", label: "Messages Inbox", icon: MessageCircle },
     ] : []),
   ];
@@ -2334,15 +2368,76 @@ function ManageOrganizersView({ user, onSelfChange }) {
 /* ---------------------------------------------------------------------- */
 /*  GROUPS — tag delegates so matching sessions pre-fill their My Agenda   */
 /* ---------------------------------------------------------------------- */
+function GroupChip({ label, active, onClick, count, small }) {
+  return (
+    <button type="button" onClick={onClick} style={{ borderColor: active ? C.amber : C.cloud, background: active ? C.amber + "18" : C.white, color: active ? C.amber : C.slate }} className={`border rounded-full font-semibold flex-shrink-0 ${small ? "px-2 py-0.5 text-[10.5px]" : "px-3 py-1 text-[12px]"}`}>
+      {label}{count !== undefined ? ` · ${count}` : ""}
+    </button>
+  );
+}
+
+function AttendeeEditSheet({ attendee, allGroups, sessions, onClose, onSaved }) {
+  const [form, setForm] = useState({ name: attendee.name || "", company: attendee.company || "", title: attendee.title || "", groups: attendee.groups || [] });
+  const [newGroup, setNewGroup] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const options = [...new Set([...allGroups, ...form.groups])].sort((x, y) => x.localeCompare(y));
+  const toggle = (g) => set("groups", form.groups.includes(g) ? form.groups.filter((x) => x !== g) : [...form.groups, g]);
+  const addNew = () => {
+    const raw = newGroup.trim();
+    if (!raw) return;
+    const g = options.find((o) => o.toLowerCase() === raw.toLowerCase()) || raw; // reuse existing spelling
+    if (!form.groups.includes(g)) set("groups", [...form.groups, g]);
+    setNewGroup("");
+  };
+  const unlocked = sessions.filter((s) => (s.assignedGroups || []).some((g) => form.groups.includes(g))).length;
+
+  const save = async () => {
+    if (!form.name.trim()) { setError("Name can't be empty."); return; }
+    setSaving(true); setError("");
+    try {
+      await api.updateAttendee(attendee.email, { name: form.name.trim(), company: form.company.trim(), title: form.title.trim(), groups: form.groups });
+      onSaved();
+    } catch { setError("Couldn't save — try again."); setSaving(false); }
+  };
+
+  return (
+    <BuilderSheet title="Edit attendee" onClose={onClose}>
+      <Field label="Email (can't be changed)"><input value={attendee.email} disabled style={inputStyle} className={inputCls + " opacity-60"} /></Field>
+      <Field label="Name"><input value={form.name} onChange={(e) => set("name", e.target.value)} style={inputStyle} className={inputCls} /></Field>
+      <Field label="Company"><input value={form.company} onChange={(e) => set("company", e.target.value)} style={inputStyle} className={inputCls} /></Field>
+      <Field label="Title"><input value={form.title} onChange={(e) => set("title", e.target.value)} style={inputStyle} className={inputCls} /></Field>
+      <Field label="Groups">
+        <div className="flex flex-wrap gap-1.5 mb-2.5">
+          {options.length === 0 && <p style={{ color: C.slate }} className="text-[12px]">No groups yet — add the first one below.</p>}
+          {options.map((g) => <GroupChip key={g} label={g} active={form.groups.includes(g)} onClick={() => toggle(g)} />)}
+        </div>
+        <div className="flex gap-2">
+          <input value={newGroup} onChange={(e) => setNewGroup(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addNew()} placeholder="New group, e.g. VIP" style={inputStyle} className={inputCls} />
+          <button type="button" onClick={addNew} style={{ background: C.blue }} className="text-white rounded-xl px-4 text-[13px] font-semibold flex-shrink-0">Add</button>
+        </div>
+        <p style={{ color: C.slate }} className="text-[11.5px] mt-2">{form.groups.length ? `These groups pre-load ${unlocked} session${unlocked === 1 ? "" : "s"} into this person's My Agenda.` : "Tap a group to assign it. Sessions tagged with that group in the Agenda Builder are pre-added to their My Agenda."}</p>
+      </Field>
+      {error && <p style={{ color: "#C0342C" }} className="text-[12.5px] mb-2">{error}</p>}
+      <button onClick={save} disabled={saving} style={{ background: C.blue }} className="w-full text-white rounded-xl py-3 font-semibold text-[14px] disabled:opacity-60">{saving ? "Saving…" : "Save attendee"}</button>
+    </BuilderSheet>
+  );
+}
+
 function ManageGroupsView({ user }) {
+  const { sessions } = useContent();
   const [attendees, setAttendees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState("");
-  const [drafts, setDrafts] = useState({});
-  const [savingEmail, setSavingEmail] = useState(null);
+  const [filter, setFilter] = useState(null); // null = all, "__none__" = no group, else a group name
+  const [selectMode, setSelectMode] = useState(false);
+  const [selected, setSelected] = useState([]);
+  const [bulkGroup, setBulkGroup] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(null);
 
   const load = async () => {
-    setLoading(true);
     setAttendees(await api.getAllAttendees());
     setLoading(false);
   };
@@ -2351,57 +2446,87 @@ function ManageGroupsView({ user }) {
   if (!user.isOrganizer) {
     return (
       <div className="flex-1 flex flex-col min-h-0">
-        <AppBar title="Manage Groups" />
-        <div className="flex-1 flex items-center justify-center px-6">
-          <p style={{ color: C.slate }} className="text-[13px] text-center">Organizer access only.</p>
-        </div>
+        <AppBar title="Manage Attendees" />
+        <div className="flex-1 flex items-center justify-center px-6"><p style={{ color: C.slate }} className="text-[13px] text-center">Organizer access only.</p></div>
       </div>
     );
   }
 
-  const list = attendees.filter((a) => a.name.toLowerCase().includes(q.toLowerCase()) || a.email.toLowerCase().includes(q.toLowerCase()));
-  const draftFor = (a) => (a.email in drafts ? drafts[a.email] : (a.groups || []).join(", "));
+  const allGroups = [...new Set([...attendees.flatMap((a) => a.groups || []), ...sessions.flatMap((s) => s.assignedGroups || [])])].sort((x, y) => x.localeCompare(y));
+  const counts = {};
+  attendees.forEach((a) => (a.groups || []).forEach((g) => { counts[g] = (counts[g] || 0) + 1; }));
+  const ql = q.toLowerCase();
+  const list = attendees
+    .filter((a) => (a.name || "").toLowerCase().includes(ql) || a.email.toLowerCase().includes(ql) || (a.company || "").toLowerCase().includes(ql))
+    .filter((a) => filter === null ? true : filter === "__none__" ? !(a.groups || []).length : (a.groups || []).includes(filter))
+    .sort((x, y) => (x.name || "").localeCompare(y.name || ""));
 
-  const save = async (a) => {
-    const groups = draftFor(a).split(",").map((g) => g.trim()).filter(Boolean);
-    setSavingEmail(a.email);
+  const toggleSel = (email) => setSelected((s) => (s.includes(email) ? s.filter((e) => e !== email) : [...s, email]));
+  const exitSelect = () => { setSelectMode(false); setSelected([]); setBulkGroup(""); };
+  const runBulk = async (mode, group) => {
+    const g0 = group.trim();
+    if (!g0 || !selected.length) return;
+    const g = allGroups.find((o) => o.toLowerCase() === g0.toLowerCase()) || g0;
+    setBusy(true);
     try {
-      await api.setAttendeeGroups(a.email, groups);
+      if (mode === "add") await api.addGroupToAttendees(selected, g); else await api.removeGroupFromAttendees(selected, g);
       await load();
-      setDrafts((d) => { const next = { ...d }; delete next[a.email]; return next; });
-    } catch {}
-    setSavingEmail(null);
+      setBulkGroup("");
+    } catch { alert("That didn't go through — check your connection."); }
+    setBusy(false);
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0">
-      <AppBar title="Manage Groups" />
+    <div className="flex-1 flex flex-col min-h-0 relative">
+      <AppBar title="Manage Attendees" right={<button onClick={() => (selectMode ? exitSelect() : setSelectMode(true))} style={{ color: C.blue }} className="text-[12px] font-semibold">{selectMode ? "Done" : "Select"}</button>} />
       <div style={{ borderColor: C.cloud }} className="px-4 py-3 border-b flex-shrink-0 flex items-center gap-2">
         <Search size={15} color={C.slate} />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search delegates…" className="flex-1 text-[13px] outline-none" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, email or company…" className="flex-1 text-[13px] outline-none" />
       </div>
-      <p style={{ color: C.slate }} className="text-[11.5px] px-4 pt-3 leading-snug">Tag a delegate with a group (e.g. "VIP", "APAC") to pre-add matching sessions to their My Agenda — they can't remove those. Assign groups to sessions in the Agenda Builder, using the exact same names.</p>
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2" style={{ background: C.bg }}>
+      <div className="px-4 pt-3 flex gap-1.5 overflow-x-auto flex-shrink-0">
+        <GroupChip label="All" active={filter === null} onClick={() => setFilter(null)} count={attendees.length} />
+        <GroupChip label="No group" active={filter === "__none__"} onClick={() => setFilter("__none__")} count={attendees.filter((a) => !(a.groups || []).length).length} />
+        {allGroups.map((g) => <GroupChip key={g} label={g} active={filter === g} onClick={() => setFilter(g)} count={counts[g] || 0} />)}
+      </div>
+      <p style={{ color: C.slate }} className="text-[11.5px] px-4 pt-2.5 leading-snug">{selectMode ? "Tick the people you want, then add or remove a group for all of them at once." : "Tap a person to edit their details and groups. Sessions tagged with the same group names (Agenda Builder) are pre-added to their My Agenda."}</p>
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2" style={{ background: C.bg, paddingBottom: selectMode ? 150 : 16 }}>
         {loading && <p style={{ color: C.slate }} className="text-[13px] text-center pt-8">Loading…</p>}
-        {!loading && list.map((a) => (
-          <div key={a.email} style={{ borderColor: C.cloud }} className="bg-white border rounded-xl px-3.5 py-2.5">
-            <p style={{ color: C.navy }} className="text-[13px] font-medium truncate">{a.name}</p>
-            <p style={{ color: C.slate }} className="text-[11px] truncate mb-2">{a.email}</p>
-            <div className="flex items-center gap-2">
-              <input
-                value={draftFor(a)}
-                onChange={(e) => setDrafts((d) => ({ ...d, [a.email]: e.target.value }))}
-                placeholder="e.g. VIP, APAC"
-                style={{ borderColor: C.cloud }}
-                className="flex-1 border rounded-lg px-2.5 py-1.5 text-[12.5px] outline-none"
-              />
-              <button onClick={() => save(a)} disabled={savingEmail === a.email} style={{ background: C.blue }} className="text-white rounded-lg px-3 py-1.5 text-[11.5px] font-semibold flex-shrink-0 disabled:opacity-60">
-                {savingEmail === a.email ? "Saving…" : "Save"}
-              </button>
+        {!loading && list.length === 0 && <p style={{ color: C.slate }} className="text-[13px] text-center pt-8">No attendees match.</p>}
+        {list.map((a) => {
+          const on = selected.includes(a.email);
+          return (
+            <button key={a.email} onClick={() => (selectMode ? toggleSel(a.email) : setEditing(a))} style={{ borderColor: on ? C.blue : C.cloud, background: on ? C.blue + "0D" : C.white }} className="w-full border rounded-xl px-3.5 py-2.5 text-left flex items-start gap-3">
+              {selectMode && <span style={{ borderColor: on ? C.blue : C.cloud, background: on ? C.blue : "transparent" }} className="w-5 h-5 rounded-md border-2 flex-shrink-0 flex items-center justify-center mt-0.5">{on && <Check size={13} color={C.white} />}</span>}
+              <div className="min-w-0 flex-1">
+                <p style={{ color: C.navy }} className="text-[13px] font-semibold truncate">{a.name}{a.isOrganizer ? <span style={{ color: C.purple }} className="text-[10px] font-bold ml-2">ORGANIZER</span> : null}</p>
+                <p style={{ color: C.slate }} className="text-[11px] truncate">{a.email}{a.company ? ` · ${a.company}` : ""}</p>
+                {(a.groups || []).length > 0 && <div className="flex flex-wrap gap-1 mt-1.5">{a.groups.map((g) => <span key={g} style={{ background: C.amber + "15", color: C.amber }} className="rounded px-1.5 py-0.5 text-[10px] font-semibold">{g}</span>)}</div>}
+              </div>
+              {!selectMode && <Edit3 size={14} color={C.slate} className="flex-shrink-0 mt-1" />}
+            </button>
+          );
+        })}
+      </div>
+      {selectMode && (
+        <div style={{ borderColor: C.cloud }} className="absolute bottom-0 left-0 right-0 bg-white border-t px-4 py-3 shadow-lg">
+          <div className="flex items-center justify-between mb-2">
+            <p style={{ color: C.navy }} className="text-[12.5px] font-semibold">{selected.length} selected</p>
+            <div className="flex gap-3">
+              <button onClick={() => setSelected(list.map((a) => a.email))} style={{ color: C.blue }} className="text-[11.5px] font-semibold">Select all shown</button>
+              <button onClick={() => setSelected([])} style={{ color: C.slate }} className="text-[11.5px] font-semibold">Clear</button>
             </div>
           </div>
-        ))}
-      </div>
+          <div className="flex gap-1.5 overflow-x-auto mb-2">
+            {allGroups.map((g) => <GroupChip key={g} label={g} small active={bulkGroup.toLowerCase() === g.toLowerCase()} onClick={() => setBulkGroup(g)} />)}
+          </div>
+          <div className="flex gap-2">
+            <input value={bulkGroup} onChange={(e) => setBulkGroup(e.target.value)} placeholder="Group name" style={{ borderColor: C.cloud }} className="flex-1 min-w-0 border rounded-lg px-2.5 py-1.5 text-[12.5px] outline-none" />
+            <button onClick={() => runBulk("add", bulkGroup)} disabled={busy || !selected.length || !bulkGroup.trim()} style={{ background: C.blue }} className="text-white rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-50">Add</button>
+            <button onClick={() => runBulk("remove", bulkGroup)} disabled={busy || !selected.length || !bulkGroup.trim()} style={{ borderColor: "#C0342C", color: "#C0342C" }} className="border rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-50">Remove</button>
+          </div>
+        </div>
+      )}
+      {editing && <AttendeeEditSheet attendee={editing} allGroups={allGroups} sessions={sessions} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </div>
   );
 }
@@ -2410,6 +2535,7 @@ function ManageGroupsView({ user }) {
 /*  ROOT APP                                                                */
 /* ---------------------------------------------------------------------- */
 export default function App() {
+  useAppFont();
   const [authUser, setAuthUser] = useState(null);
   const [user, setUser] = useState(null);
   const [checking, setChecking] = useState(true);
@@ -2603,8 +2729,9 @@ export default function App() {
   }
 
   return (
-    <div className="w-full min-h-dvh flex items-center justify-center bg-white sm:bg-[#DDE1E7]" style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
-      <div className="relative w-full h-dvh sm:h-[90vh] sm:max-w-[420px] sm:max-h-[880px] flex flex-col overflow-hidden bg-white sm:rounded-[28px] sm:shadow-2xl">
+    <div className="w-full min-h-dvh flex items-center justify-center bg-white sm:bg-[#DDE1E7]" style={{ fontFamily: APP_FONT }}>
+      <style>{GLOBAL_CSS}</style>
+      <div className="fixed inset-0 sm:relative sm:inset-auto w-full sm:h-[90vh] sm:max-w-[420px] sm:max-h-[880px] flex flex-col overflow-hidden bg-white sm:rounded-[28px] sm:shadow-2xl">
         {!authUser ? (
           <LoginScreen />
         ) : !user ? (
